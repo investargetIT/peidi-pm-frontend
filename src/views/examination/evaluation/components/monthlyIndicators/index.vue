@@ -2921,31 +2921,38 @@ onMounted(() => {
       </div>
 
       <div class="calc-logic-block">
-        <div class="calc-logic-title">
-          <el-tag type="danger" effect="dark" size="small">侯子洋</el-tag>
-          <span>好适嘉项目累计净毛利 / 好适嘉项目净毛利20%</span>
+        <div class="calc-logic-subjects">
+          <div class="calc-logic-subject">
+            <el-tag type="danger" effect="dark" size="small">侯子洋</el-tag>
+            <span>好适嘉项目累计净毛利 / 好适嘉项目净毛利20%</span>
+          </div>
+          <div class="calc-logic-subject">
+            <el-tag type="danger" effect="dark" size="small">刘天然</el-tag>
+            <span>风干粮累计净毛利率 / 烘焙粮累计净毛利率</span>
+          </div>
         </div>
         <div class="calc-logic-desc">
           <b>正常填，不用换行填</b>：考核哪个月，就填在哪个月那一行。
           只是行里的数字含义要注意——它代表
-          <b>该月考核实际要用到的值</b>，而这个值取的是 <b>N-1 月</b>的净毛利。
+          <b>该月考核实际要用到的值</b>，而这个值取的是 <b>N-1 月</b>的净毛利 /
+          净毛利率。
           <ol class="calc-logic-list">
             <li>
               <b>填在哪一行</b>：考核 N 月 → 填
               <b>N 月行</b>，和别的指标一样，不用往前挪。
             </li>
             <li>
-              <b>填什么数</b>：N 月行里填的是 <b>N-1 月的净毛利</b>（N
-              月考核用的是 N-1 月的数）。
+              <b>填什么数</b>：N 月行里<b>目标值和达成值</b>填的都是
+              <b>N-1 月的值</b>（N 月考核用的是 N-1 月的数）。
             </li>
           </ol>
         </div>
         <div class="calc-logic-warn">
-          ⚠️ 最容易填错的地方：看到「N 月行」就顺手填了 N 月的净毛利。
-          记住一句话——<b>行 = 考核月 N，数 = N-1 月的净毛利</b>。
+          ⚠️ 最容易填错的地方：看到「N 月行」就顺手填了 N 月的数。
+          记住一句话——<b>行 = 考核月 N，目标值和达成值 = N-1 月的值</b>。
         </div>
         <div class="calc-logic-warn">
-          导出口径：按<b>累计模式</b>逐月累加（1 月至 N
+          侯子洋导出口径：按<b>累计模式</b>逐月累加（1 月至 N
           月），不再单独取某一个月。
         </div>
       </div>
@@ -3496,6 +3503,30 @@ onMounted(() => {
 .calc-logic-block-general {
   background: #f5f9ff;
   border-color: #d6e8ff;
+}
+
+/* 多人共用口径：每人一行，清晰对应「姓名 → 指标」，避免姓名与指标混排 */
+.calc-logic-subjects {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px dashed #e4e7ed;
+}
+
+.calc-logic-subject {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: #303133;
+}
+
+.calc-logic-subject :deep(.el-tag) {
+  flex: none;
 }
 
 .calc-logic-title {
