@@ -4,6 +4,7 @@ import {
 } from "@/api/evaluation";
 import {
   METRIC_REFERENCE_RULES,
+  findTargetReferenceRule,
   isKeywordMatched,
   normalizeMetricName
 } from "@/views/examination/utils/metricReference";
@@ -153,6 +154,30 @@ const matchFixedCumulativeTargetRule = (
     rule =>
       rule.userNames.includes(String(userName ?? "").trim()) &&
       isFixedTargetRuleMatched(rule, metricName)
+  );
+
+// 自定义模式（calculationType = 4）完成率公式规则：
+//   完成率 =（2 - 上月实际 / 上月目标）× 100 %，其中 2 和 100 为固定系数。
+// 取数口径同人工填报：上月目标/上月实际取 N-1 月，次月目标取 N 月。
+// 例：刘天然「风干粮累计净毛利率」，导出 12 月（考核 11 月），
+//     上月实际 4036.83、上月目标 -100000 →（2 -（4036.83 / -100000））× 100 = 204.04%
+const CUSTOM_COMPLETION_RATE_RULES: Array<{
+  userNames: string[];
+  metricKeywords: string[]; // 指标名称需同时包含的关键词（归一化后匹配）
+}> = [
+  { userNames: ["刘天然"], metricKeywords: ["风干粮累计净毛利率"] },
+  { userNames: ["刘天然"], metricKeywords: ["烘焙粮累计净毛利率"] }
+];
+
+// 匹配自定义完成率规则
+const matchCustomCompletionRateRule = (
+  userName?: string | null,
+  metricName?: string | null
+) =>
+  CUSTOM_COMPLETION_RATE_RULES.some(
+    rule =>
+      rule.userNames.includes(String(userName ?? "").trim()) &&
+      isKeywordMatched(metricName, rule.metricKeywords)
   );
 
 // 累加 [startMonth, endMonth] 区间内的月度值（startMonth > endMonth 时返回 0）
@@ -526,6 +551,18 @@ const checkLastMonthManualData = (
     // 排除 status=0 的数据
     if (record.status === 0) return;
 
+    // 联动指标的目标端：数据在展示/导出时由来源用户读时派生（不写回），
+    // 其自身实际值恒为 0，不能按「手填未填」拦截，否则会误报。
+    if (
+      findTargetReferenceRule(
+        record.username,
+        record.targetName,
+        previousMonthDate
+      )
+    ) {
+      return;
+    }
+
     // 解析 otherConfig
     const otherConfig = parseMonthlyMetricOtherConfig(record.otherConfig);
 
@@ -658,6 +695,7 @@ export const calculateMonthlyMetricData = async (
       let valueI = 0; // 上月目标值
       let valueK = 0; // 上月实际值
       let valueO = 0; // 本月目标值
+      let customCompletionRate: number | undefined; // 自定义模式完成率（优先于默认 K/I*100）
 
       // 根据 calculationType 使用不同的计算逻辑
       if (calculationType === 1) {
@@ -707,45 +745,42 @@ export const calculateMonthlyMetricData = async (
           findObjectByMonthWithFirstDay(targetData, curMonth, curYear)?.value ||
           0;
       } else if (calculationType === 4) {
-        // 自定义模式：需要在这里单独写逻辑的指标
-        // ⚠️ 侯子洋「好适嘉项目累计净毛利」「好适嘉项目净毛利20%」已改为「累计模式」（calculationType = 2），
-        // 原「取上上个月当月值（单月，不累计）」的自定义逻辑已停用，保留代码备查，如需恢复取消注释即可。
-        // if (
-        //   dataItem.userName === "侯子洋" &&
-        //   (dataItem.examinationType === "好适嘉项目累计净毛利" ||
-        //     dataItem.examinationType === "好适嘉项目净毛利20%")
-        // ) {
-        //   // 侯子洋 好适嘉项目累计净毛利 / 好适嘉项目净毛利20%：取上上个月的当月数据（单月，不累计）
-        //   // 例：导出8月（考核7月），上月取6月单月值，本月目标取7月单月值
-        //   valueI =
-        //     findObjectByMonthWithFirstDay(
-        //       targetData,
-        //       previousMonth - 1,
-        //       curYear
-        //     )?.value || 0;
-        //
-        //   valueK =
-        //     findObjectByMonthWithFirstDay(
-        //       actualData,
-        //       previousMonth - 1,
-        //       curYear
-        //     )?.value || 0;
-        //
-        //   valueO =
-        //     findObjectByMonthWithFirstDay(targetData, curMonth - 1, curYear)
-        //       ?.value || 0;
-        // } else {
-        //   // 其他 calculationType 为 4 但没有定义逻辑的指标，不计算
-        //   console.warn(
-        //     `未定义 calculationType 为 4 的指标逻辑：${dataItem.userName} - ${dataItem.examinationType}`
-        //   );
-        //   return;
-        // }
-        // 其他 calculationType 为 4 但没有定义逻辑的指标，不计算
-        console.warn(
-          `未定义 calculationType 为 4 的指标逻辑：${dataItem.userName} - ${dataItem.examinationType}`
-        );
-        return;
+        // 自定义模式：目前仅「净毛利率」类指标使用自定义完成率公式
+        if (
+          matchCustomCompletionRateRule(
+            dataItem.userName,
+            dataItem.examinationType
+          )
+        ) {
+          // 取数口径同人工填报：上月目标/上月实际取 N-1 月，次月目标取 N 月
+          valueI =
+            findObjectByMonthWithFirstDay(targetData, previousMonth, curYear)
+              ?.value || 0;
+          valueK =
+            findObjectByMonthWithFirstDay(actualData, previousMonth, curYear)
+              ?.value || 0;
+          valueO =
+            findObjectByMonthWithFirstDay(targetData, curMonth, curYear)
+              ?.value || 0;
+
+          // 自定义完成率：（2 - 上月实际 / 上月目标）× 100，2 与 100 固定不变
+          customCompletionRate =
+            valueI !== 0 ? (2 - valueK / valueI) * 100 : 0;
+
+          console.log(
+            `[月度指标导出] ${dataItem.userName}「${dataItem.examinationType}」按自定义口径：` +
+              `上月目标=${valueI}，上月实际=${valueK}，` +
+              `完成率=(2 - ${valueK} / ${valueI}) × 100 = ${Number(
+                customCompletionRate.toFixed(2)
+              )}%`
+          );
+        } else {
+          // 其他 calculationType 为 4 但没有定义逻辑的指标，不计算
+          console.warn(
+            `未定义 calculationType 为 4 的指标逻辑：${dataItem.userName} - ${dataItem.examinationType}`
+          );
+          return;
+        }
       } else if (calculationType === -1) {
         // 人工填报：直接取上个月的目标值和实际值，以及当前月的目标值
         valueI =
@@ -819,9 +854,11 @@ export const calculateMonthlyMetricData = async (
         );
       }
 
-      // 计算完成率
+      // 计算完成率：自定义模式优先使用自定义公式结果（保留正负号，不截断）
       let completionRate = 0;
-      if (valueI !== 0) {
+      if (customCompletionRate !== undefined) {
+        completionRate = customCompletionRate;
+      } else if (valueI !== 0) {
         completionRate = (valueK / valueI) * 100;
       }
 
@@ -839,7 +876,12 @@ export const calculateMonthlyMetricData = async (
         previousMonthTarget: valueI,
         previousMonthActual: valueK,
         currentMonthTarget: valueO,
-        completionRate: Number(Math.max(0, completionRate).toFixed(2))
+        completionRate: Number(
+          (customCompletionRate !== undefined
+            ? completionRate
+            : Math.max(0, completionRate)
+          ).toFixed(2)
+        )
       });
     });
 
@@ -1113,7 +1155,10 @@ export const processAndExportMonthlyMetricForHR = async (
           processedItem.previousMonthActual?.toFixed(4) || 0
         );
         row.getCell(11).value = "元";
+        // 完成度数值列（原 M 列）：纯数值，不带百分号
+        row.getCell(12).numFmt = "General";
         row.getCell(12).value = processedItem.completionRate;
+        // 百分号只显示在完成度单位列（原 N 列）
         row.getCell(13).value = "%";
         row.getCell(14).value = Number(
           processedItem.currentMonthTarget?.toFixed(4) || 0
