@@ -312,7 +312,8 @@ const MANUAL_VISIBLE_USERNAME_MAP: Record<string, string[]> = {
     "段英姿",
     "俞梦秋",
     "季节",
-    "蒙炳如"
+    "蒙炳如",
+    "刘天然"
   ],
   付阳: ["黄文豪"],
   范振吉: ["邓苏", "孙舒欣", "潘明旺", "毛若羽"],
