@@ -30,7 +30,6 @@ import {
   removeToken,
   multipleTabsKey
 } from "@/utils/auth";
-import { isDevEnv } from "@/utils/debug";
 
 import pdIcon from "../assets/png/prodIcon.png";
 import priceIcon from "../assets/png/priceIcon.png";
@@ -74,7 +73,7 @@ const routes = [
     redirect: "/addTask/index",
     component: Layout,
     meta: {
-      icon: "prime:book",
+      icon: "ri:add-circle-line",
       title: "",
       rank: 21
     },
@@ -96,7 +95,7 @@ const routes = [
     redirect: "/my/index",
     component: Layout,
     meta: {
-      icon: "flowbite:address-book-outline",
+      icon: "ri:user-3-line",
       title: "",
       rank: 20
     },
@@ -154,7 +153,7 @@ const routes = [
       icon: "ri:bug-line",
       title: "调试页面",
       rank: 1002,
-      showLink: isDevEnv() // 方式4：自定义hideInMenu属性
+      showLink: false // 任务系统侧边栏不展示调试页
     }
   },
   {
@@ -395,7 +394,16 @@ router.beforeEach((to: ToRouteType, _from, next) => {
   }
 });
 
-router.afterEach(() => {
+/** 任务系统的三个路由：任务列表、我的、添加任务 */
+const TASK_SYSTEM_ROUTES = ["/index", "/my/index", "/addTask/index"];
+
+router.afterEach(to => {
+  // 仅在这三个路由给 body 挂 task-system，使其专属样式生效；
+  // 其它路由（绩效 / AI 绘图等）不受任务系统样式影响
+  document.body.classList.toggle(
+    "task-system",
+    TASK_SYSTEM_ROUTES.includes(to.path)
+  );
   NProgress.done();
 });
 

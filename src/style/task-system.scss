@@ -1,0 +1,91 @@
+/**
+ * 任务系统专属样式
+ * 仅作用于 /index、/my/index、/addTask/index 三个路由（body.task-system），
+ * 不影响绩效、AI 绘图等其它路由。
+ */
+
+/* Geist —— Vercel 官方字体，项目已自带（SIL OFL 开源可商用），仅含拉丁字母/数字 */
+@font-face {
+  font-family: "Geist";
+  src: url("../views/aiDrawingPro/assets/font/Geist-Regular.ttf")
+    format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+body.task-system {
+  /* ---------- 字号：全局被压到 12px，这里恢复 14px ---------- */
+  --el-font-size-base: 14px !important;
+  --el-font-size-small: 12px !important;
+  --el-font-size-large: 16px !important;
+  --el-font-size-extra-large: 18px !important;
+
+  /* ---------- 字体：英文/数字 Geist，中文走系统高清黑体 ---------- */
+  --el-font-family:
+    "Geist", "MiSans", "HarmonyOS Sans SC", "PingFang SC",
+    "Microsoft YaHei UI", "Microsoft YaHei", "Hiragino Sans GB", system-ui,
+    -apple-system, Arial, sans-serif;
+  font-family: var(--el-font-family);
+  text-rendering: auto;
+  -webkit-font-smoothing: antialiased;
+
+  /* ---------- 主题色：任务系统专用 #09348B ---------- */
+  --el-color-primary: #09348b;
+  --el-color-primary-light-3: #5371ae;
+  --el-color-primary-light-5: #849ac5;
+  --el-color-primary-light-7: #b5c2dc;
+  --el-color-primary-light-8: #ced6e8;
+  --el-color-primary-light-9: #e6ebf3;
+  --el-color-primary-dark-2: #072a6f;
+
+  /* 表格/下拉保持紧凑但清晰 */
+  .el-table {
+    font-size: 13px !important;
+  }
+
+  .el-select__wrapper {
+    font-size: 14px !important;
+  }
+
+  /* ---------- 侧边栏：浅色 + 主题色圆角激活胶囊 ---------- */
+  .sidebar-container {
+    background: #fff !important;
+    border-right: 1px solid var(--pure-border-color);
+    box-shadow: 2px 0 8px rgb(0 21 41 / 4%);
+
+    .el-menu {
+      background: transparent !important;
+    }
+
+    .submenu-title-noDropdown {
+      color: #4b5563 !important;
+
+      &:hover {
+        color: var(--el-color-primary) !important;
+        background: transparent !important;
+      }
+    }
+
+    .is-active.submenu-title-noDropdown.outer-most {
+      color: #fff !important;
+
+      &::before {
+        background-color: var(--el-color-primary) !important;
+        border-radius: 8px !important;
+      }
+
+      > * {
+        color: #fff !important;
+      }
+    }
+  }
+
+  .sidebar-logo-container {
+    background: #fff !important;
+
+    .sidebar-title {
+      color: #1f2329 !important;
+    }
+  }
+}

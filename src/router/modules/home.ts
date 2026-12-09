@@ -7,7 +7,7 @@ export default {
   redirect: "/index",
   component: Layout,
   meta: {
-    icon: "prime:box",
+    icon: "ri:list-check-2",
     title: "首页",
     rank: 0
   },

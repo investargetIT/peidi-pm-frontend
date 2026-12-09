@@ -4,12 +4,17 @@ import LaySearch from "../lay-search/index.vue";
 import LayNotice from "../lay-notice/index.vue";
 import LayNavMix from "../lay-sidebar/NavMix.vue";
 import LaySidebarFullScreen from "../lay-sidebar/components/SidebarFullScreen.vue";
-import LaySidebarBreadCrumb from "../lay-sidebar/components/SidebarBreadCrumb.vue";
 import LaySidebarTopCollapse from "../lay-sidebar/components/SidebarTopCollapse.vue";
+import { computed } from "vue";
+import { useRoute } from "vue-router";
 
 import LogoutCircleRLine from "@iconify-icons/ri/logout-circle-r-line";
+import ArrowDownIcon from "@iconify-icons/ri/arrow-down-s-line";
 import Setting from "@iconify-icons/ri/settings-3-line";
-import { emitter } from "@/utils/mitt.ts";
+import { emitter } from "@/utils/mitt";
+
+const route = useRoute();
+const pageTitle = computed(() => (route.meta?.title as string) || "");
 
 const {
   layout,
@@ -19,7 +24,6 @@ const {
   pureApp,
   username,
   userAvatar,
-  avatarsStyle,
   toggleSideBar
 } = useNav();
 emitter.on("logout", () => {
@@ -36,10 +40,12 @@ emitter.on("logout", () => {
       @toggleClick="toggleSideBar"
     />
 
-    <LaySidebarBreadCrumb
+    <div
       v-if="layout !== 'mix' && device !== 'mobile'"
       class="breadcrumb-container"
-    />
+    >
+      <span class="page-title">{{ pageTitle }}</span>
+    </div>
 
     <LayNavMix v-if="layout === 'mix'" />
 
@@ -53,8 +59,11 @@ emitter.on("logout", () => {
       <!-- 退出登录 -->
       <el-dropdown trigger="click">
         <span class="el-dropdown-link navbar-bg-hover select-none">
-          <img :src="userAvatar" :style="avatarsStyle" />
-          <p v-if="username" class="dark:text-white">{{ username }}</p>
+          <img :src="userAvatar" class="user-avatar" />
+          <span v-if="username" class="user-name">{{ username }}</span>
+          <span class="user-caret">
+            <IconifyIconOffline :icon="ArrowDownIcon" />
+          </span>
         </span>
         <template #dropdown>
           <el-dropdown-menu class="logout">
@@ -83,7 +92,10 @@ emitter.on("logout", () => {
 .navbar {
   width: 100%;
   height: 48px;
+  padding: 0 16px;
   overflow: hidden;
+  background: #fff;
+  border-bottom: 1px solid #eef0f3;
 
   .hamburger-container {
     float: left;
@@ -92,38 +104,87 @@ emitter.on("logout", () => {
     cursor: pointer;
   }
 
-  .vertical-header-right {
+  .breadcrumb-container {
     display: flex;
+    float: left;
     align-items: center;
-    justify-content: flex-end;
-    min-width: 280px;
     height: 48px;
-    color: #000000d9;
+    margin-left: 4px;
 
-    .el-dropdown-link {
-      display: flex;
-      align-items: center;
-      justify-content: space-around;
-      height: 48px;
-      padding: 10px;
-      color: #000000d9;
-      cursor: pointer;
+    .page-title {
+      position: relative;
+      padding-left: 12px;
+      font-size: 16px;
+      font-weight: 700;
+      color: #1f2329;
+      letter-spacing: 0.2px;
 
-      p {
-        font-size: 14px;
-      }
-
-      img {
-        width: 22px;
-        height: 22px;
-        border-radius: 50%;
+      &::before {
+        position: absolute;
+        top: 50%;
+        left: 0;
+        width: 4px;
+        height: 16px;
+        content: "";
+        background: var(--el-color-primary);
+        border-radius: 2px;
+        transform: translateY(-50%);
       }
     }
   }
 
-  .breadcrumb-container {
-    float: left;
-    margin-left: 16px;
+  .vertical-header-right {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    min-width: 220px;
+    height: 48px;
+    color: #1f2329;
+
+    .el-dropdown-link {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      height: 36px;
+      padding: 4px 10px 4px 6px;
+      color: #1f2329;
+      cursor: pointer;
+      border-radius: 18px;
+      transition: background-color 0.2s ease;
+
+      &:hover {
+        background: #f2f4f7;
+      }
+
+      .user-avatar {
+        width: 28px;
+        height: 28px;
+        object-fit: cover;
+        border: 2px solid #fff;
+        border-radius: 50%;
+        box-shadow: 0 0 0 1px #e5e7eb;
+      }
+
+      .user-name {
+        max-width: 160px;
+        overflow: hidden;
+        font-size: 14px;
+        font-weight: 600;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .user-caret {
+        display: inline-flex;
+        align-items: center;
+        color: #9aa0a6;
+
+        svg {
+          width: 16px;
+          height: 16px;
+        }
+      }
+    }
   }
 }
 

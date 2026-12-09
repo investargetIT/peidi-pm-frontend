@@ -96,7 +96,8 @@ onMounted(() => {
                 "ddUserInfo",
                 JSON.stringify({
                   ...res?.data,
-                  userid: res?.data?.id,
+                  // 任务系统的 userId 存的是钉钉 userid，必须用 dingId，不能用内部 snowflake id
+                  userid: res?.data?.dingId,
                   dept_id_list: [res?.data?.deptId],
                   name: res?.data?.username
                 })

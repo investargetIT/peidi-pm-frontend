@@ -44,11 +44,21 @@ export function useNav() {
       : useUserStoreHook()?.avatar;
   });
 
-  /** 昵称（如果昵称为空则显示用户名） */
+  /** 昵称（昵称/用户名为空时，从本地登录信息兜底） */
   const username = computed(() => {
-    return isAllEmpty(useUserStoreHook()?.nickname)
+    const storeName = isAllEmpty(useUserStoreHook()?.nickname)
       ? useUserStoreHook()?.username
       : useUserStoreHook()?.nickname;
+    if (!isAllEmpty(storeName)) return storeName;
+    try {
+      const dd = JSON.parse(localStorage.getItem("ddUserInfo") || "{}");
+      const check = JSON.parse(
+        localStorage.getItem("user-check-info") || "{}"
+      );
+      return dd?.name || check?.username || check?.name || "";
+    } catch {
+      return "";
+    }
   });
 
   const avatarsStyle = computed(() => {

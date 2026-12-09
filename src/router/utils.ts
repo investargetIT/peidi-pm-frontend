@@ -252,15 +252,8 @@ function initRouter() {
         icon: "ri:input-method-line",
         title: "",
         rank: 22,
-        showLink: [
-          // "1850741012504838145", // 张思宇
-          // "1887377779519434753", // 王家琦
-          "1926449443739600965" // 沈皓钰
-          // "1846392647319093250", // Summer
-          // "1874713377599172609", // 熊玉葵
-          // "1919685162362777602", // 张悦
-          // "1875010583157846018" // 倪炜
-        ].includes((storageLocal().getItem("user-check-info") as any).id)
+        // 任务系统侧边栏不展示 AI 绘图（路由仍可直达 /aiDrawingApp）
+        showLink: false
       },
       children: [
         {

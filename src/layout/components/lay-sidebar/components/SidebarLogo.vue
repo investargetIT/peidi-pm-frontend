@@ -6,7 +6,9 @@ defineProps({
   collapse: Boolean
 });
 
-const { title, getLogo } = useNav();
+const { getLogo } = useNav();
+/** 任务系统标题：仅本系统侧边栏展示，不改动全局 Title */
+const title = "任务系统";
 </script>
 
 <template>
