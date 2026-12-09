@@ -23,7 +23,8 @@ import Axios from "axios";
 import { message } from "@/utils/message";
 import { ElLoading, ElMessageBox } from "element-plus";
 import WorkerDetailModal from "./workerDetailModal.vue";
-import { CircleCheckFilled } from "@element-plus/icons-vue";
+import PersonPicker from "./components/PersonPicker.vue";
+import { CircleCheckFilled, Check, RefreshLeft } from "@element-plus/icons-vue";
 
 const isDesignWorkType = computed(() => {
   const designWorkTypes = ["包装设计", "品牌设计", "集团设计"];
@@ -246,6 +247,11 @@ getEnum({
 });
 
 const choosePerson = type => {
+  // 非钉钉环境无法呼起钉钉通讯录，改用「佩蒂智创组织树」选择器
+  if (!isDingTalk) {
+    openPersonPicker(type);
+    return;
+  }
   try {
     const data_this =
       type == "workers"
@@ -750,6 +756,45 @@ const workerDetailModalRefresh = (data) => {
   newTaskData.value.workers = data;
 }
 
+// #region 非钉钉环境的人员选择（佩蒂智创组织树）
+const isDingTalk = navigator.userAgent.includes("DingTalk");
+const personPickerVisible = ref(false);
+const personPickerType = ref<"contacters" | "workers">("contacters");
+const openPersonPicker = (type: "contacters" | "workers") => {
+  personPickerType.value = type;
+  personPickerVisible.value = true;
+};
+const personPickerSelected = computed(() => {
+  const list =
+    personPickerType.value === "contacters"
+      ? newTaskData.value.contacters
+      : newTaskData.value.workers;
+  return (list || []).map((it: any) => ({
+    name: it.name || it.userName,
+    emplId: it.emplId || it.userId
+  }));
+});
+const onPersonPickerConfirm = (users: any[]) => {
+  const mapped = users.map(u => ({
+    name: u.name,
+    emplId: u.emplId,
+    avatar: u.avatar || ""
+  }));
+  if (personPickerType.value === "contacters") {
+    newTaskData.value.contacters = mapped;
+  } else {
+    newTaskData.value.workers = mapped;
+  }
+};
+const openWorkers = () => {
+  if (isDingTalk && workerDetailModalRef.value) {
+    workerDetailModalRef.value.handleShow();
+  } else {
+    openPersonPicker("workers");
+  }
+};
+// #endregion
+
 // 暴露给父组件读写表单（用于草稿功能）
 const getFormData = () => JSON.parse(JSON.stringify(newTaskData.value));
 
@@ -793,7 +838,7 @@ watch(
     <el-form label-position="top" label-width="auto" v-loading="loading" element-loading-text="上传中。。。" ref="formRef"
       :rules="taskRules" :model="newTaskData">
       <div class="title-bar">
-        <p style="margin: 0; font-size: 28px; font-weight: 800">
+        <p class="title-text">
           {{ isNew ? "新建" : "修改" }}任务
         </p>
         <div v-if="autoSaveKey" class="auto-save-tip">
@@ -907,7 +952,7 @@ watch(
       <el-row :gutter="20">
         <el-col :span="20">
           <el-form-item label="承接人" prop="workers">
-            <el-button :disabled="isNew || isMy" @click="workerDetailModalRef && workerDetailModalRef.handleShow()">选择承接人</el-button>
+            <el-button :disabled="isNew || isMy" @click="openWorkers">选择承接人</el-button>
             <div class="helpers">
               <p v-for="(item, index) in newTaskData.workers" class="help-item">
                 {{ item.name }}
@@ -954,13 +999,21 @@ watch(
     </el-form>
     <!-- <template #footer> -->
     <div class="dialog-footer">
-      <el-button type="primary" :disabled="loading" @click="isNew ? addNewTask() : updateTaskFun()">
-        立即提交
+      <el-button :disabled="isEdit || loading" @click="resetData">
+        <el-icon><RefreshLeft /></el-icon>
+        <span>重置</span>
       </el-button>
-      <el-button type="default" :disabled="isEdit || loading" @click="resetData">
-        重置
+      <el-button type="primary" :disabled="loading" @click="isNew ? addNewTask() : updateTaskFun()">
+        <el-icon><Check /></el-icon>
+        <span>{{ isNew ? "立即提交" : "保存修改" }}</span>
       </el-button>
     </div>
+    <PersonPicker
+      v-model="personPickerVisible"
+      :title="personPickerType === 'contacters' ? '选择需求发起人' : '选择承接人'"
+      :selected="personPickerSelected"
+      @confirm="onPersonPickerConfirm"
+    />
     <WorkerDetailModal :workersData="newTaskData.workers" @refresh="workerDetailModalRefresh" ref="workerDetailModalRef"/>
     <!-- </template> -->
   </div>
@@ -968,46 +1021,117 @@ watch(
 
 <style lang="scss" scoped>
 .container1 {
-  padding: 20px;
+  padding: 24px;
   background-color: #fff;
-  border: 1px solid #ccc;
-  border-radius: 10px;
+  border: 1px solid var(--pure-border-color);
+  border-radius: 12px;
+  box-shadow: 0 2px 12px rgb(0 21 41 / 4%);
+
+  :deep(.el-form-item__label) {
+    font-weight: 600;
+    color: #1f2329;
+  }
+
+  :deep(.el-form-item) {
+    margin-bottom: 20px;
+  }
+
+  :deep(.el-input__wrapper),
+  :deep(.el-select__wrapper),
+  :deep(.el-textarea__inner),
+  :deep(.el-date-editor) {
+    border-radius: 8px;
+  }
+
+  :deep(.el-form-item__error) {
+    padding-top: 2px;
+  }
+}
+
+.title-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 16px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--pure-border-color);
+
+  .title-text {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 800;
+    color: #1f2329;
+  }
+}
+
+.auto-save-tip {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 12px;
+  font-size: 13px;
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  border: 1px solid var(--el-color-primary-light-7);
+  border-radius: 999px;
+
+  .save-icon {
+    font-size: 14px;
+  }
 }
 
 .helpers {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  padding-left: 4px;
-  margin-top: 4px;
+  gap: 8px;
+  margin-top: 8px;
 }
 
 .help-item {
-  display: flex;
+  display: inline-flex;
+  gap: 6px;
   align-items: center;
-  padding: 0 4px;
-  cursor: pointer;
-  border: 1px solid #aaa;
-  border-radius: 8px;
-}
-.title-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 10px;
-}
-.auto-save-tip {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  background: #f0f9ff;
-  border: 1px solid #d1e9ff;
-  border-radius: 4px;
-  color: #409eff;
+  padding: 2px 10px;
+  margin: 0;
   font-size: 13px;
-  .save-icon {
-    font-size: 14px;
+  color: #1f2329;
+  cursor: default;
+  background: var(--el-color-primary-light-9);
+  border: 1px solid var(--el-color-primary-light-7);
+  border-radius: 999px;
+
+  .el-icon {
+    color: #909399;
+    cursor: pointer;
+
+    &:hover {
+      color: var(--el-color-danger);
+    }
+  }
+}
+
+.dialog-footer {
+  display: flex;
+  gap: 12px;
+  justify-content: flex-end;
+  padding-top: 16px;
+  margin-top: 8px;
+  border-top: 1px solid var(--pure-border-color);
+
+  .el-button {
+    min-width: 108px;
+  }
+}
+
+:deep(.upload-demo) {
+  width: 100%;
+
+  .el-upload-list {
+    width: 100%;
+  }
+
+  .el-upload-list__item {
+    border-radius: 8px;
   }
 }
 </style>

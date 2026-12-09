@@ -1,8 +1,9 @@
 <script lang="ts" setup>
 import dd from 'dingtalk-jsapi';
-import { ref, defineEmits } from 'vue';
+import { ref, computed, defineEmits } from 'vue';
 import { extractEmplId } from './utils';
 import { getEnum } from '../../api/pmApi';
+import PersonPicker from './components/PersonPicker.vue';
 
 interface Worker {
   userId: string,
@@ -62,6 +63,29 @@ const workersEx = ref<Worker[]>([
 ]);
 // 外部承接人选中项
 const workersExIds = ref<string[]>([]);
+
+// #region 非钉钉环境：用佩蒂智创组织树选择内部承接人
+const personPickerVisible = ref(false);
+const pickerSelected = computed(() =>
+  workers.value.map((w: any) => ({
+    name: w.userName || w.name,
+    emplId: w.emplId || w.userId
+  }))
+);
+const openChoose = () => {
+  if (isDingTalk) choosePerson();
+  else personPickerVisible.value = true;
+};
+const onPickerConfirm = (users: any[]) => {
+  workers.value = users.map(u => ({
+    userId: u.emplId,
+    userName: u.name,
+    name: u.name,
+    emplId: u.emplId,
+    identify: "worker"
+  }));
+};
+// #endregion
 
 // #region 初始化源数据
 const initWorkers = () => {
@@ -146,13 +170,13 @@ defineExpose({
 <template>
   <el-dialog v-model="dialogVisible" title="承接人" width="500" :close-on-click-modal="false">
     <div>
-      <template v-if="isDingTalk">
+      <template>
         <el-divider content-position="left"><b>内部</b></el-divider>
         <el-tag v-for="(item, index) in workers" :key="item.userId" closable :type="'info'" @close="deleteWorker(index)"
           style="margin-right: 10px;">
           {{ item.userName }}
         </el-tag>
-        <el-button @click="choosePerson()">+</el-button>
+        <el-button @click="openChoose()">+</el-button>
 
         <div style="height: 20px;"></div>
       </template>
@@ -171,4 +195,10 @@ defineExpose({
       </div>
     </template>
   </el-dialog>
+  <PersonPicker
+    v-model="personPickerVisible"
+    title="选择承接人"
+    :selected="pickerSelected"
+    @confirm="onPickerConfirm"
+  />
 </template>
