@@ -683,7 +683,7 @@ const exportDialogClose = () => {
         </el-table-column>
         <el-table-column fixed="right" prop="endDate" label="操作">
           <template #default="scope">
-            <div class="flex">
+            <div class="flex op-btns">
               <el-button size="small"
                 v-if="!scope.row.workers?.length && !scope.row.predictDuration && scope.row.statusName != '已关闭'"
                 type="primary"
@@ -790,6 +790,7 @@ const exportDialogClose = () => {
 
 .pagination {
   margin-top: 20px;
+  justify-content: center;
 }
 
 .box-card {
@@ -890,6 +891,11 @@ const exportDialogClose = () => {
 .filter-actions-left {
   display: flex;
   gap: 10px;
+}
+
+.op-btns {
+  gap: 8px;
+  align-items: center;
 }
 
 /* ===== 表格统一美化 ===== */

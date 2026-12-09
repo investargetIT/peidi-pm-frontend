@@ -604,6 +604,7 @@ const allLength = ref(0);
 
 .pagination {
   margin-top: 20px;
+  justify-content: center;
 }
 
 .box-card {
