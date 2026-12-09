@@ -110,9 +110,9 @@ const REFERENCE_METRIC_RULES = METRIC_REFERENCE_RULES.map(rule => ({
 // 固定累计目标规则：指定指标在 1~fixedThroughMonth 月的累计「目标值/完成值」写死为固定金额，
 // 不按系统逐月数据累加；自 fixedThroughMonth+1 月起的月度数据照常累加在固定值之上。
 // 例：黄向前 / 梁钰 / 方林霞 的「渠道全年累计销售收入GMV」
-//   导出 10 月（考核 9 月）：上月目标 = 3229 万，上月完成 = 2683.106524 万，
-//                            次月目标 = 3229 万 + 10 月目标
-//   导出 11 月（考核 10 月）：上月目标 = 3229 万 + 10 月目标，上月完成 = 2683.106524 万 + 10 月完成
+//   考核 9 月（内部导出月份 10 月）：本月目标 = 3229 万，本月完成 = 2683.106524 万，
+//                                   次月目标 = 3229 万 + 10 月目标
+//   考核 10 月（内部导出月份 11 月）：本月目标 = 3229 万 + 10 月目标，本月完成 = 2683.106524 万 + 10 月完成
 // 完成率 = 完成值 / 目标值
 // ⚠️ 该固定值只对「考核 fixedThroughMonth 月及以后」成立；更早月份的历史数据来自旧指标口径
 //    （该指标口径历史上多次调整），导出结果不可用，代码会输出告警，页面「目标值口径说明」中也有标注
@@ -157,10 +157,10 @@ const matchFixedCumulativeTargetRule = (
   );
 
 // 自定义模式（calculationType = 4）完成率公式规则：
-//   完成率 =（2 - 上月实际 / 上月目标）× 100 %，其中 2 和 100 为固定系数。
-// 取数口径同人工填报：上月目标/上月实际取 N-1 月，次月目标取 N 月。
-// 例：刘天然「风干粮累计净毛利率」，导出 12 月（考核 11 月），
-//     上月实际 4036.83、上月目标 -100000 →（2 -（4036.83 / -100000））× 100 = 204.04%
+//   完成率 =（2 - 本月实际 / 本月目标）× 100 %，其中 2 和 100 为固定系数。
+// 取数口径同人工填报：本月目标/本月实际取考核月 N，次月目标取 N+1 月。
+// 例：刘天然「风干粮累计净毛利率」，考核 11 月，
+//     本月实际 4036.83、本月目标 -100000 →（2 -（4036.83 / -100000））× 100 = 204.04%
 const CUSTOM_COMPLETION_RATE_RULES: Array<{
   userNames: string[];
   metricKeywords: string[]; // 指标名称需同时包含的关键词（归一化后匹配）
@@ -385,10 +385,13 @@ const parseMonthlyMetricOtherConfig = (
 };
 
 // 获取月度指标的全量数据（按年）
-const fetchMonthlyMetricFullData = async (year?: number) => {
+// throughMonth 用于「考核 12 月」等跨年场景：允许传 13 表示取到次年 1 月
+const fetchMonthlyMetricFullData = async (year?: number, throughMonth = 12) => {
   const targetYear = year || dayjs().year();
   const startDate = dayjs(`${targetYear}-01-01`).format("YYYY-MM-DD");
-  const endDate = dayjs(`${targetYear}-12-31`).format("YYYY-MM-DD");
+  const endDate = dayjs(getFirstDayOfMonth(targetYear, throughMonth))
+    .endOf("month")
+    .format("YYYY-MM-DD");
 
   try {
     const res: any = await getPmKpiMonthMetricTargetResultList({
@@ -638,8 +641,10 @@ const checkLastMonthManualData = (
 
 /**
  * 计算月度指标数据并返回处理后的数组（不导出Excel，不做校验）
- * @param year 指定年份，默认当前年
- * @param currentMonth 指定当前月份（1-12），默认当前月
+ * ⚠️ 参数口径同 processAndExportMonthlyMetricForHR：currentMonth 是「导出月份」，
+ *    即考核月份 + 1（本月列 = 考核月，次月目标列 = 导出月份）。
+ * @param year 导出年份，默认当前年
+ * @param currentMonth 导出月份（1-12，= 考核月份 + 1），默认当前月
  * @param applyTemporaryExclusions 是否应用临时排除规则（人事导出时传 true）
  * @returns 处理后的月度指标数据数组
  */
@@ -654,7 +659,10 @@ export const calculateMonthlyMetricData = async (
     const curMonth = currentMonth || dayjs().month() + 1; // 当前月份（1-12）
 
     // 获取月度指标数据并转换格式
-    const allRawData = await fetchMonthlyMetricFullData(curYear);
+    const allRawData = await fetchMonthlyMetricFullData(
+      curYear,
+      Math.max(12, curMonth) // 考核 12 月时 curMonth = 13，需多取次年 1 月
+    );
     const rawData = applyTemporaryExclusions
       ? filterTemporaryExcludedRecords(allRawData, curYear, curMonth)
       : allRawData;
@@ -927,10 +935,13 @@ export const calculateMonthlyMetricData = async (
 
 /**
  * 处理月度指标人事数据：从源数据直接遍历填充 Excel 后导出
+ * ⚠️ 参数口径：year / currentMonth 传的是「导出月份」= 考核月份 + 1，
+ *    因为导出会同时输出「本月列（考核月 N）」和「次月-目标值（N+1 月）」。
+ *    页面弹窗选择的是「考核月份」，在 confirmHrExport 中统一 +1 后传入。
  * @param sourceFileName 源文件名
  * @param outputFileName 输出文件名（不含扩展名）
- * @param year 指定年份，默认当前年
- * @param currentMonth 指定当前月份（1-12），默认当前月
+ * @param year 导出年份（考核月份的次月所在年），默认当前年
+ * @param currentMonth 导出月份（1-12，= 考核月份 + 1），默认当前月
  */
 export const processAndExportMonthlyMetricForHR = async (
   sourceFileName?: string,
@@ -947,7 +958,7 @@ export const processAndExportMonthlyMetricForHR = async (
 
     // 获取月度指标数据并转换格式（应用临时排除规则）
     const rawData = filterTemporaryExcludedRecords(
-      await fetchMonthlyMetricFullData(curYear),
+      await fetchMonthlyMetricFullData(curYear, Math.max(12, curMonth)),
       curYear,
       curMonth
     );
@@ -972,7 +983,7 @@ export const processAndExportMonthlyMetricForHR = async (
         // 构建错误信息
         const previousMonth = curMonth - 1;
 
-        let errorMsg = `${curYear}年${previousMonth}月数据中存在手填类型数据不符合要求：共发现 ${checkResult.invalidRecords.length} 条`;
+        let errorMsg = `${curYear}年${previousMonth}月（考核月）数据中存在手填类型数据不符合要求：共发现 ${checkResult.invalidRecords.length} 条`;
         // console.log("详细不符合要求的记录:", checkResult.invalidRecords);
         throw new Error(errorMsg);
       }
@@ -1241,11 +1252,11 @@ export const processAndExportMonthlyMetricForHR = async (
 
     // console.log(`月度指标人事数据处理完成，共添加 ${modifiedCount} 行数据`);
 
-    // 非白名单用户调用锁表接口，锁定上个月的数据
+    // 非白名单用户调用锁表接口，锁定本次导出的考核月份（= 导出月份 - 1）
     if (!SKIP_CHECK_USER_IDS.includes(currentUserId)) {
       try {
-        // 获取上个月的第一天作为锁表月份
-        const monthStr = dayjs()
+        // 考核月份的第一天作为锁表月份
+        const monthStr = dayjs(`${curYear}-${curMonth}-01`)
           .subtract(1, "month")
           .startOf("month")
           .format("YYYY-MM-DD");

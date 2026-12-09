@@ -1718,8 +1718,11 @@ const targetPerformanceExportLoading = ref(false);
 const calcLogicDialogVisible = ref(false);
 
 // 人事导出 - 月份选择弹窗
+// 这里选择的是「考核月份」：考核 11 月就选 11 月。
+// 底层导出工具（processAndExportMonthlyMetricForHR）的入参是「导出月份」= 考核月份 + 1，
+// 用于同时算出「次月-目标值」列，换算在 confirmHrExport 中统一完成。
 const hrExportDialogVisible = ref(false);
-const hrExportSelectedMonth = ref<string>("");
+const hrExportSelectedMonth = ref<string>(""); // 考核月份
 const hrExportConfirmChecked = ref(false);
 
 const openHrExportDialog = () => {
@@ -1727,8 +1730,9 @@ const openHrExportDialog = () => {
     ElMessage.warning("只有开发者可以导出");
     return;
   }
-  // 默认选中当前月
-  hrExportSelectedMonth.value = dayjs().startOf("month").format("YYYY-MM-DD");
+  // 默认选中页面当前查看的月份（即当前考核月份），没有时回退到上月
+  hrExportSelectedMonth.value =
+    searchParams.value.startDate || getDefaultMonth();
   hrExportConfirmChecked.value = false;
   hrExportDialogVisible.value = true;
 };
@@ -1744,32 +1748,43 @@ const confirmHrExport = async () => {
     return;
   }
   if (!hrExportSelectedMonth.value) {
-    ElMessage.warning("请选择导出月份");
+    ElMessage.warning("请选择考核月份");
     return;
   }
+
+  // 考核月份（用户所选）→ 导出月份（考核月份 + 1）
+  // 导出工具内部以上一个月作为「本月-目标值/完成值」，因此需要传次月。
+  // 考核 12 月时次月落到了次年，工具按月字符串取数即可跨年，
+  // 因此保持年份为考核年、月份传 13（dayjs 会解析为次年 1 月）。
+  const assessedDate = dayjs(hrExportSelectedMonth.value);
+  const assessedYear = assessedDate.year();
+  const assessedMonth = assessedDate.month() + 1;
+  const exportYear = assessedYear;
+  const exportMonth = assessedMonth + 1;
 
   try {
     hrExportLoading.value = true;
     hrExportDialogVisible.value = false;
 
-    const selectedDate = dayjs(hrExportSelectedMonth.value);
-    const year = selectedDate.year();
-    const month = selectedDate.month() + 1;
-
-    await processAndExportMonthlyMetricForHR(undefined, undefined, year, month);
-    ElMessage.success(`人事导出成功（${year}年${month}月）`);
+    await processAndExportMonthlyMetricForHR(
+      undefined,
+      undefined,
+      exportYear,
+      exportMonth
+    );
+    ElMessage.success(`人事导出成功（考核 ${assessedYear}年${assessedMonth}月）`);
   } catch (error) {
     console.error("人事导出失败:", error);
     // 显示详细错误信息
     const errorMsg =
       error instanceof Error ? error.message : "人事导出失败，请查看控制台日志";
 
-    if (errorMsg.includes("上月数据中存在手填类型数据不符合要求")) {
+    if (errorMsg.includes("数据中存在手填类型数据不符合要求")) {
       // 如果是我们的检查错误，使用简洁的展示方式
       const match = errorMsg.match(/发现 (\d+) 条/);
       const count = match ? match[1] : "若干";
       ElMessageBox.alert(
-        `发现 ${count} 条上月手填数据不符合要求，请先补填完整后再导出。`,
+        `考核月数据中发现 ${count} 条手填数据不符合要求（目标值有值但完成值为空/0），请先补填完整后再导出。`,
         "导出检查失败",
         {
           confirmButtonText: "知道了",
@@ -2843,25 +2858,24 @@ onMounted(() => {
       class="hr-export-dialog"
     >
       <div class="unlock-month-select">
-        <el-form-item label="导出月份">
+        <el-form-item label="考核月份">
           <el-date-picker
             v-model="hrExportSelectedMonth"
             type="month"
-            placeholder="选择月份（默认当前月）"
+            placeholder="选择考核月份（默认当前查看的月份）"
             value-format="YYYY-MM-DD"
             format="YYYY 年 MM 月"
             style="width: 100%"
           />
         </el-form-item>
         <div class="hr-export-tip">
-          ⚠ 非必要请勿修改月份，默认即为当前月<br />
-          &nbsp;&nbsp;&nbsp;&nbsp;例如：考核 N 月，请选择 N+1 月（系统将自动取 N
-          月数据）
+          ⚠ 选择要考核的月份即可：考核 11 月就选 11 月（系统自动取 11
+          月数据到「本月」列，并把 12 月累计目标写入「次月-目标值」列）
         </div>
       </div>
       <div class="notify-checkbox">
         <el-checkbox v-model="hrExportConfirmChecked" size="large">
-          我已确认要导出该月份的指标数据
+          我已确认要导出该考核月份的指标数据
         </el-checkbox>
       </div>
       <template #footer>
@@ -2913,9 +2927,9 @@ onMounted(() => {
               <b>人事导出</b>：先复制来源用户
               <b>整年的目标 / 完成序列和计算模式（calculationType）</b
               >，再按该模式重新计算，因此导出的是 <b>来源用户算完后的结果</b>。
-              以累计模式为例（导出 N 月，即考核 N-1 月）：<b
-                >「本月-目标值」「本月-完成值」= 1 月至 N-1 月累计</b
-              >； <b>「次月-目标值」= 1 月至 N 月累计</b>。
+              以累计模式为例（考核 N 月）：<b
+                >「本月-目标值」「本月-完成值」= 1 月至 N 月累计</b
+              >； <b>「次月-目标值」= 1 月至 N+1 月累计</b>。
             </li>
           </ol>
         </div>
@@ -2959,9 +2973,9 @@ onMounted(() => {
         <div class="calc-logic-warn">
           刘天然以上两项（<b>风干粮累计净毛利率</b> / <b>烘焙粮累计净毛利率</b>）为
           <b>自定义模式</b>，人事导出完成度公式：
-          <b>完成度 =（2 − 上月实际 ÷ 上月目标）× 100</b>（2 与 100
-          固定不变）。 例：导出 12 月（考核 11 月），风干粮累计净毛利率上月实际
-          4036.83、上月目标 −100000 →（2 −（4036.83 ÷ −100000））× 100 =
+          <b>完成度 =（2 − 本月实际 ÷ 本月目标）× 100</b>（2 与 100
+          固定不变）。 例：考核 11 月，风干粮累计净毛利率本月实际
+          4036.83、本月目标 −100000 →（2 −（4036.83 ÷ −100000））× 100 =
           204.04。
           <br />
           结果为负数时<b>照常显示负数</b>（不截断为 0）；完成度
@@ -3023,15 +3037,16 @@ onMounted(() => {
           ⚠️ 人事导出时，该项 <b>1-9 月的累计目标固定为 3229 万元</b>、
           <b>1-9 月的累计完成值固定为 2683.106524 万元</b
           >（均不按系统逐月数据累加）。 <b>10 月起</b>目标 = 固定值 +
-          各月目标累计，完成值 = 固定值 + 各月完成值累计； 例如导出 N 月（N ≥
-          10）即：上月目标 3229 万、上月完成 2683.106524 万、次月目标 = 3229 万
-          + N 月目标。完成率 = 完成值 ÷ 上月目标。
+          各月目标累计，完成值 = 固定值 + 各月完成值累计； 例如考核 N 月（N ≥
+          10）即：本月目标 = 3229 万 + 10 月至 N 月目标累计，本月完成 = 2683.106524
+          万 + 10 月至 N 月完成累计，次月目标 = 3229 万 + 10 月至 N+1
+          月目标累计。完成率 = 完成值 ÷ 目标值。
         </div>
         <div class="calc-logic-warn">
           ⚠️
-          <b>以上固定值只对「考核 9 月及以后」成立（即导出 10 月及以后）</b
-          >。由于该指标 口径历史上多次调整，导出 1-9 月（考核 1-8
-          月）时，历史月份数据与当前口径不一致，
+          <b>以上固定值只对「考核 9 月及以后」成立</b>。由于该指标
+          口径历史上多次调整，考核 1-8
+          月时，历史月份数据与当前口径不一致，
           <b>导出结果会不准确，请勿直接使用，需人工核对</b
           >；如需导出早期月份，应重新确认当期口径后再处理。
         </div>
