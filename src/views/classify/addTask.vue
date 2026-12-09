@@ -24,7 +24,15 @@ import { message } from "@/utils/message";
 import { ElLoading, ElMessageBox } from "element-plus";
 import WorkerDetailModal from "./workerDetailModal.vue";
 import PersonPicker from "./components/PersonPicker.vue";
-import { CircleCheckFilled, Check, RefreshLeft } from "@element-plus/icons-vue";
+import {
+  CircleCheckFilled,
+  Check,
+  RefreshLeft,
+  Plus,
+  Download,
+  UploadFilled,
+  Link
+} from "@element-plus/icons-vue";
 
 const isDesignWorkType = computed(() => {
   const designWorkTypes = ["包装设计", "品牌设计", "集团设计"];
@@ -846,6 +854,7 @@ watch(
           <span>已自动保存于 {{ lastSavedAtText }}</span>
         </div>
       </div>
+      <div class="section-title">基础信息</div>
       <el-row :gutter="20">
         <el-col :span="12">
           <el-form-item label="任务主题" prop="taskTheme">
@@ -880,18 +889,23 @@ watch(
               placeholder="选择工作内容" @change="workContentChange">
               <el-option v-for="item in workContentList" :label="item.level2" :value="item.id" />
             </el-select>
-            <div v-if="downloadFileName.length" class="flex w-full mt-1 ml-1 flex-row-reverse space-x-2 gap-2">
-              <el-button :disabled="isEdit" v-for="item in downloadFileName" @click="chaohuiDownload(item)"
-                type="primary" class=" underline overflow-hidden whitespace-nowrap text-ellipsis">
-                ({{ item }})
-              </el-button>
+            <div v-if="downloadFileName.length" class="download-links">
+              <el-link
+                v-for="item in downloadFileName"
+                :key="item"
+                type="primary"
+                :underline="false"
+                :disabled="isEdit"
+                @click="chaohuiDownload(item)"
+              >
+                <el-icon><Download /></el-icon>
+                <span class="download-name">{{ item }}</span>
+              </el-link>
             </div>
           </el-form-item>
         </el-col>
       </el-row>
-      <el-row>
-
-      </el-row>
+      <div class="section-title">优先级与时间</div>
       <el-row :gutter="20">
         <el-col :span="6">
           <el-form-item label="任务优先级" prop="priorityId">
@@ -937,35 +951,39 @@ watch(
           </el-form-item>
         </el-col>
       </el-row>
+      <div class="section-title">关联人员</div>
       <el-form-item label="需求发起人" prop="contacters">
-        <!-- <el-input v-model="newTaskData.contacters" autocomplete="off" /> -->
-        <el-button :disabled="isEdit" @click="choosePerson('contacters')">选择需求发起人</el-button>
-        <div class="helpers">
-          <p v-for="(item, index) in newTaskData.contacters" class="help-item">
-            {{ item.name }}
-            <el-icon @click="deleteHoster(index)">
-              <Close />
-            </el-icon>
-          </p>
+        <div class="person-field" :class="{ 'is-empty': !newTaskData.contacters.length }">
+          <span v-for="(item, index) in newTaskData.contacters" :key="item.emplId || item.name" class="person-chip">
+            <el-avatar :size="22" :src="item.avatar || undefined">{{ (item.name || '').slice(-2) }}</el-avatar>
+            <span class="person-chip-name">{{ item.name }}</span>
+            <el-icon v-if="!isEdit" class="person-chip-close" @click="deleteHoster(index)"><Close /></el-icon>
+          </span>
+          <span v-if="!newTaskData.contacters.length" class="person-placeholder">请选择需求发起人</span>
+          <el-button class="person-add" :disabled="isEdit" text circle @click="choosePerson('contacters')">
+            <el-icon><Plus /></el-icon>
+          </el-button>
         </div>
       </el-form-item>
-      <el-row :gutter="20">
-        <el-col :span="20">
-          <el-form-item label="承接人" prop="workers">
-            <el-button :disabled="isNew || isMy" @click="openWorkers">选择承接人</el-button>
-            <div class="helpers">
-              <p v-for="(item, index) in newTaskData.workers" class="help-item">
-                {{ item.name }}
-                <el-icon @click="delteHelper(index)">
-                  <Close />
-                </el-icon>
-              </p>
-            </div>
-          </el-form-item>
-        </el-col>
-      </el-row>
+      <el-form-item label="承接人" prop="workers">
+        <div class="person-field" :class="{ 'is-empty': !newTaskData.workers.length, 'is-disabled': isNew || isMy }">
+          <span v-for="(item, index) in newTaskData.workers" :key="item.emplId || item.name" class="person-chip">
+            <el-avatar :size="22" :src="item.avatar || undefined">{{ (item.name || '').slice(-2) }}</el-avatar>
+            <span class="person-chip-name">{{ item.name }}</span>
+            <el-icon v-if="!isNew && !isMy" class="person-chip-close" @click="delteHelper(index)"><Close /></el-icon>
+          </span>
+          <span v-if="!newTaskData.workers.length" class="person-placeholder">
+            {{ (isNew || isMy) ? '新建任务后由管理员分配承接人' : '请选择承接人' }}
+          </span>
+          <el-button class="person-add" :disabled="isNew || isMy" text circle @click="openWorkers">
+            <el-icon><Plus /></el-icon>
+          </el-button>
+        </div>
+      </el-form-item>
+      <div class="section-title">描述与附件</div>
       <el-form-item label="任务描述" prop="description">
-        <el-input :disabled="isEdit" type="textarea" v-model="newTaskData.description" autocomplete="off" />
+        <el-input :disabled="isEdit" type="textarea" :rows="3" resize="vertical" placeholder="补充任务背景、交付要求等"
+          v-model="newTaskData.description" autocomplete="off" />
       </el-form-item>
       <el-form-item label="附件上传" prop="attachments">
         <el-upload ref="uploadRef" v-model:file-list="newTaskData.attachments" class="upload-demo w-full" :class="{
@@ -981,13 +999,22 @@ watch(
   chaohuiDownload(val.realFileName || val?.row?.name || val.name);
             }
             " list-type="text">
-          <el-button :disabled="newTaskData.statusName == '已完成'">选择文件</el-button>
+          <el-button :disabled="newTaskData.statusName == '已完成'">
+            <el-icon><UploadFilled /></el-icon>
+            <span>选择文件</span>
+          </el-button>
+          <template #tip>
+            <div class="upload-tip">支持任意格式，提交时统一上传</div>
+          </template>
         </el-upload>
       </el-form-item>
       <el-form-item label="链接上传" prop="links">
-        <el-input style="margin-bottom: 10px" v-model="isInputUrl" autocomplete="off">
+        <el-input style="margin-bottom: 10px" v-model="isInputUrl" placeholder="粘贴链接后点击添加" autocomplete="off">
+          <template #prefix>
+            <el-icon><Link /></el-icon>
+          </template>
           <template #append>
-            <el-button @click="addUploadUrls"> 添加 </el-button>
+            <el-button @click="addUploadUrls">添加</el-button>
           </template>
         </el-input>
         <div class="flex gap-2">
@@ -1121,6 +1148,104 @@ watch(
   .el-button {
     min-width: 108px;
   }
+}
+
+.section-title {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 6px 0 14px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #1f2329;
+
+  &::before {
+    width: 4px;
+    height: 14px;
+    content: "";
+    background: var(--el-color-primary);
+    border-radius: 2px;
+  }
+}
+
+.person-field {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
+  background: #fff;
+  border: 1px solid var(--el-border-color);
+  border-radius: 8px;
+  transition: border-color 0.2s ease;
+
+  &:hover {
+    border-color: var(--el-color-primary-light-5);
+  }
+
+  &.is-disabled {
+    background: var(--el-disabled-bg-color);
+  }
+}
+
+.person-chip {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 2px 8px 2px 2px;
+  font-size: 13px;
+  color: #1f2329;
+  background: var(--el-color-primary-light-9);
+  border: 1px solid var(--el-color-primary-light-7);
+  border-radius: 999px;
+
+  .person-chip-name {
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .person-chip-close {
+    color: #909399;
+    cursor: pointer;
+
+    &:hover {
+      color: var(--el-color-danger);
+    }
+  }
+}
+
+.person-placeholder {
+  font-size: 13px;
+  color: var(--el-text-color-placeholder);
+}
+
+.person-add {
+  margin-left: auto;
+  color: var(--el-color-primary);
+}
+
+.download-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 6px;
+}
+
+.download-name {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.upload-tip {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 
 :deep(.upload-demo) {

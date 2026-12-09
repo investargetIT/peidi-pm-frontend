@@ -539,7 +539,7 @@ const allLength = ref(0);
         <el-form-item label="修改备注" prop="workText">
           <el-input v-model="updateCommunicateData.updateRemark" />
         </el-form-item>
-        <el-button @click="updateCommunicate" style="margin-left: 230px" color="#171719">
+        <el-button type="primary" @click="updateCommunicate" style="margin-left: 230px">
           确定更新
         </el-button>
       </el-form>

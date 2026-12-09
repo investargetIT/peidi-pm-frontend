@@ -681,8 +681,9 @@ const exportDialogClose = () => {
                 type="primary"
                 :disabled="!isSuperAdminUser &&(!canExamineTask(scope.row) || scope.row.statusName == '已关闭')"
                 @click="updateTaskFun(scope.row)">分配</el-button>
-              <el-button size="small" v-if="scope.row.workers?.length && scope.row.predictDuration" color="#E6A23C"
-                disabled>已分配</el-button>
+              <el-tag v-if="scope.row.workers?.length && scope.row.predictDuration" type="success" effect="light" round>
+                已分配
+              </el-tag>
 
               <el-button size="small" @click="closeTask(scope.row)" v-if="scope.row.statusName != '已关闭'"
                 :disabled="!isSuperAdminUser && (scope.row.statusName != '待处理' || !(canCloseTask(scope.row)) || (scope.row.workers?.length && scope.row.predictDuration))">

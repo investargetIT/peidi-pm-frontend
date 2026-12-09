@@ -10,6 +10,9 @@ import addTask from "../classify/addTask.vue";
 
 <style scoped lang="scss">
 .container {
-  padding-right: 130px;
+  width: 100%;
+  max-width: 1200px;
+  padding: 8px 16px 24px;
+  margin: 0 auto;
 }
 </style>
