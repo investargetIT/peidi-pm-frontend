@@ -715,12 +715,22 @@ const workerDetailModalRefresh = (data) => {
 }
 
 .help-item {
-  display: flex;
+  display: inline-flex;
+  gap: 4px;
   align-items: center;
-  padding: 0 4px;
+  padding: 1px 10px;
+  margin: 0;
+  font-size: 13px;
+  color: #1f2329;
+  cursor: default;
+  background: var(--el-color-primary-light-9);
+  border: 1px solid var(--el-color-primary-light-7);
+  border-radius: 999px;
+}
+
+.help-item .el-icon {
+  color: #909399;
   cursor: pointer;
-  border: 1px solid #aaa;
-  border-radius: 8px;
 }
 </style>
 <style>
@@ -773,12 +783,22 @@ const workerDetailModalRefresh = (data) => {
 }
 
 .help-item {
-  display: flex;
+  display: inline-flex;
+  gap: 4px;
   align-items: center;
-  padding: 0 4px;
+  padding: 1px 10px;
+  margin: 0;
+  font-size: 13px;
+  color: #1f2329;
+  cursor: default;
+  background: var(--el-color-primary-light-9);
+  border: 1px solid var(--el-color-primary-light-7);
+  border-radius: 999px;
+}
+
+.help-item .el-icon {
+  color: #909399;
   cursor: pointer;
-  border: 1px solid #aaa;
-  border-radius: 8px;
 }
 </style>
 <style>
