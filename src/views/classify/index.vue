@@ -550,7 +550,8 @@ const exportDialogClose = () => {
       <el-tabs v-model="activeTab" @tab-click="handleTabClick">
         <el-tab-pane v-for="item in workTypeEnum" :label="renderTabLabel(item)" :name="item.id"></el-tab-pane>
       </el-tabs>
-      <el-form :inline="true" :model="form">
+      <div class="filter-card">
+      <el-form :inline="true" :model="form" class="filter-form">
         <el-form-item style="width: 30%" label="任务状态">
           <el-select v-model="form.status" placeholder="任务状态">
             <el-option v-for="item in taskStatus" :label="item.value" :value="item.id"></el-option>
@@ -594,20 +595,21 @@ const exportDialogClose = () => {
         <el-row :gutter="20">
           <el-col :span="14">
             <el-form-item>
-              <el-button color="#171719" type="primary" icon="search" @click="getCurrentPage">搜索</el-button>
+              <el-button type="primary" icon="search" @click="getCurrentPage">搜索</el-button>
               <el-button icon="refresh" @click="clear">清空</el-button>
             </el-form-item>
           </el-col>
 
           <el-col :span="10" style="text-align: right">
             <el-form-item>
-              <el-button color="#171719" type="primary" icon="download" @click="exportDialogShow = true">
+              <el-button type="primary" icon="download" @click="exportDialogShow = true">
                 导出
               </el-button>
             </el-form-item>
           </el-col>
         </el-row>
       </el-form>
+      </div>
       <el-table :data="currentPage" style="
           width: 100%;
           color: #000;
@@ -676,7 +678,7 @@ const exportDialogClose = () => {
             <div class="flex">
               <el-button size="small"
                 v-if="!scope.row.workers?.length && !scope.row.predictDuration && scope.row.statusName != '已关闭'"
-                color="#171719"
+                type="primary"
                 :disabled="!isSuperAdminUser &&(!canExamineTask(scope.row) || scope.row.statusName == '已关闭')"
                 @click="updateTaskFun(scope.row)">分配</el-button>
               <el-button size="small" v-if="scope.row.workers?.length && scope.row.predictDuration" color="#E6A23C"
@@ -786,11 +788,102 @@ const exportDialogClose = () => {
 }
 
 .clickable-topic {
-  color: #000;
-
-  /* 可以设置为你想要的颜色 */
-  text-decoration: underline;
+  color: var(--el-color-primary);
+  text-decoration: none;
   cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+/* ===== 卡片 ===== */
+.box-card {
+  border: none;
+  border-radius: 12px;
+  box-shadow: 0 2px 12px rgb(0 21 41 / 5%);
+
+  :deep(.el-card__body) {
+    padding: 18px 22px 22px;
+  }
+}
+
+/* ===== 顶部 Tab 美化 ===== */
+:deep(.el-tabs__header) {
+  margin-bottom: 16px;
+}
+
+:deep(.el-tabs__nav-wrap::after) {
+  height: 1px;
+  background: var(--pure-border-color);
+}
+
+:deep(.el-tabs__item) {
+  height: 42px;
+  padding: 0 16px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #6b7280;
+
+  &:hover,
+  &.is-active {
+    color: var(--el-color-primary);
+  }
+}
+
+:deep(.el-tabs__active-bar) {
+  height: 3px;
+  border-radius: 2px;
+}
+
+/* ===== 中间搜索区：独立卡片分块 ===== */
+.filter-card {
+  padding: 16px 18px 2px;
+  margin-bottom: 18px;
+  background: #f7f9fc;
+  border: 1px solid var(--pure-border-color);
+  border-radius: 10px;
+}
+
+.filter-form {
+  :deep(.el-form-item) {
+    margin-right: 16px;
+    margin-bottom: 14px;
+  }
+
+  :deep(.el-form-item__label) {
+    font-weight: 600;
+    color: #1f2329;
+  }
+
+  :deep(.el-select),
+  :deep(.el-input) {
+    min-width: 148px;
+  }
+}
+
+/* ===== 表格统一美化 ===== */
+:deep(.el-table) {
+  --el-table-header-bg-color: #f7f9fc;
+  --el-table-header-text-color: #1f2329;
+  --el-table-row-hover-bg-color: var(--el-color-primary-light-9);
+
+  font-size: 13px;
+  border-radius: 10px;
+}
+
+:deep(.el-table th.el-table__cell) {
+  height: 46px;
+  font-weight: 600;
+  background: #f7f9fc;
+}
+
+:deep(.el-table td.el-table__cell) {
+  height: 50px;
+}
+
+:deep(.el-table__inner-wrapper::before) {
+  display: none;
 }
 </style>
 <style>
