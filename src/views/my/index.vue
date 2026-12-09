@@ -406,7 +406,8 @@ const allLength = ref(0);
           分配给我的任务
         </div>
       </div>
-      <el-form :inline="true" :model="form">
+      <div class="filter-card">
+      <el-form :inline="true" :model="form" class="filter-form">
         <el-form-item style="width: 20%" label="任务状态">
           <el-select v-model="form.status" placeholder="任务状态">
             <el-option v-for="item in taskStatus" :label="item.value" :value="item.id"></el-option>
@@ -429,10 +430,11 @@ const allLength = ref(0);
           <el-input v-model="form.description" placeholder="描述内容"></el-input>
         </el-form-item>
         <el-form-item>
-          <el-button color="#171719" type="primary" icon="search" @click="getCurrentPage">搜索</el-button>
+          <el-button type="primary" icon="search" @click="getCurrentPage">搜索</el-button>
           <el-button icon="refresh" @click="clear">清空</el-button>
         </el-form-item>
       </el-form>
+      </div>
       <el-table :row-class-name="tableRowClassName" :data="currentPage" style="
           width: 100%;
           color: #000;
@@ -602,11 +604,71 @@ const allLength = ref(0);
 }
 
 .clickable-topic {
-  color: #000;
-
-  /* 可以设置为你想要的颜色 */
-  text-decoration: underline;
+  color: var(--el-color-primary);
+  text-decoration: none;
   cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.box-card {
+  border: none;
+  border-radius: 12px;
+  box-shadow: 0 2px 12px rgb(0 21 41 / 5%);
+
+  :deep(.el-card__body) {
+    padding: 18px 22px 22px;
+  }
+}
+
+.filter-card {
+  padding: 16px 18px 2px;
+  margin-bottom: 18px;
+  background: #f7f9fc;
+  border: 1px solid var(--pure-border-color);
+  border-radius: 10px;
+}
+
+.filter-form {
+  :deep(.el-form-item) {
+    margin-right: 16px;
+    margin-bottom: 14px;
+  }
+
+  :deep(.el-form-item__label) {
+    font-weight: 600;
+    color: #1f2329;
+  }
+
+  :deep(.el-select),
+  :deep(.el-input) {
+    min-width: 148px;
+  }
+}
+
+:deep(.el-table) {
+  --el-table-header-bg-color: #f7f9fc;
+  --el-table-header-text-color: #1f2329;
+  --el-table-row-hover-bg-color: var(--el-color-primary-light-9);
+
+  font-size: 13px;
+  border-radius: 10px;
+}
+
+:deep(.el-table th.el-table__cell) {
+  height: 46px;
+  font-weight: 600;
+  background: #f7f9fc;
+}
+
+:deep(.el-table td.el-table__cell) {
+  height: 50px;
+}
+
+:deep(.el-table__inner-wrapper::before) {
+  display: none;
 }
 </style>
 <style>

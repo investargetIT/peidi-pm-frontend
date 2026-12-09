@@ -102,7 +102,7 @@ async function loadData() {
       : deptRes?.data || [];
     const records: any[] = userRes?.data?.records || [];
     const emps = records.filter(
-      (r: any) => r.site === SITE && (r.dingId || r.userId)
+      (r: any) => r.site === SITE && r.dingId
     );
     treeData.value = buildTree(depts, emps);
     await nextTick();
