@@ -20,24 +20,26 @@ const { level } = defineProps(["level"]);
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
+  min-width: 34px;
   height: 22px;
-  font-weight: 500;
-  border-radius: 10px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 6px;
 }
 
 .low {
-  color: #000;
-  background-color: #f2f2f3;
+  color: #606266;
+  background-color: #f2f3f5;
 }
 
 .middle {
-  color: #1a1818;
-  background-color: #d6d6e7;
+  color: #ad6800;
+  background-color: #fff7e6;
 }
 
 .high {
-  color: #fff;
-  background-color: #f23c3e;
+  color: #cf1322;
+  background-color: #fff1f0;
 }
 </style>

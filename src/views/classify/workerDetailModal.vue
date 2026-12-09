@@ -169,19 +169,16 @@ defineExpose({
 
 <template>
   <el-dialog v-model="dialogVisible" title="承接人" width="500" :close-on-click-modal="false">
-    <div>
-      <template>
-        <el-divider content-position="left"><b>内部</b></el-divider>
-        <el-tag v-for="(item, index) in workers" :key="item.userId" closable :type="'info'" @close="deleteWorker(index)"
-          style="margin-right: 10px;">
+    <div class="worker-body">
+      <el-divider content-position="left">内部承接人</el-divider>
+      <div class="worker-tags">
+        <el-tag v-for="(item, index) in workers" :key="item.userId" closable effect="light" @close="deleteWorker(index)">
           {{ item.userName }}
         </el-tag>
-        <el-button @click="openChoose()">+</el-button>
-
-        <div style="height: 20px;"></div>
-      </template>
-      <el-divider content-position="left"><b>外部</b></el-divider>
-      <el-select v-model="workersExIds" multiple placeholder="选择外部承接人">
+        <el-button class="worker-add" size="small" @click="openChoose()">+ 添加</el-button>
+      </div>
+      <el-divider content-position="left">外部承接人</el-divider>
+      <el-select class="worker-ex-select" v-model="workersExIds" multiple placeholder="选择外部承接人">
         <el-option v-for="item in workerExMap" :key="item.id" :label="item.name" :value="item.id" />
       </el-select>
     </div>
@@ -202,3 +199,47 @@ defineExpose({
     @confirm="onPickerConfirm"
   />
 </template>
+
+<style scoped>
+.worker-body {
+  padding: 0 2px;
+}
+
+.worker-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.worker-tags .el-tag {
+  color: #1f2329;
+  background: var(--el-color-primary-light-9);
+  border-color: var(--el-color-primary-light-7);
+  border-radius: 999px;
+}
+
+.worker-add {
+  color: var(--el-color-primary);
+}
+
+.worker-ex-select {
+  width: 100%;
+}
+
+.dialog-footer {
+  display: flex;
+  gap: 12px;
+  justify-content: flex-end;
+}
+
+.dialog-footer .el-button + .el-button {
+  margin-left: 0;
+}
+
+:deep(.el-divider__text) {
+  font-weight: 600;
+  color: #1f2329;
+}
+</style>

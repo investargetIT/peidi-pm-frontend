@@ -7,13 +7,16 @@
             :required="true"></el-input>
         </el-form-item>
         <el-form-item label="附加描述" prop="description">
-          <el-input type="textarea" v-model="form.description" :required="true"></el-input>
+          <el-input type="textarea" :rows="3" resize="vertical" placeholder="填写关闭原因 / 附加说明"
+            v-model="form.description" :required="true"></el-input>
         </el-form-item>
       </el-form>
-      <div slot="footer" class="dialog-footer">
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" color="#171719" @click="submitForm">确认</el-button>
-      </div>
+      <template #footer>
+        <div class="dialog-footer">
+          <el-button @click="dialogVisible = false">取消</el-button>
+          <el-button type="primary" @click="submitForm">确认关闭</el-button>
+        </div>
+      </template>
     </el-dialog>
   </div>
 </template>
@@ -123,3 +126,15 @@ watch(() => dialogVisible.value, (newVal) => {
   }
 });
 </script>
+
+<style scoped>
+.dialog-footer {
+  display: flex;
+  gap: 12px;
+  justify-content: flex-end;
+}
+
+.dialog-footer .el-button + .el-button {
+  margin-left: 0;
+}
+</style>

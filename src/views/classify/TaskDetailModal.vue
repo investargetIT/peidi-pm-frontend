@@ -191,7 +191,7 @@
       <el-form-item label="补充描述" prop="suppleDescription">
         <el-input type="textarea" v-model="workRecordData.suppleDescription" />
       </el-form-item>
-      <el-button @click="addWorkRecord" style="margin-left: 230px" color="#171719">
+      <el-button type="primary" @click="addWorkRecord" style="margin-left: 230px">
         确定提交
       </el-button>
     </el-form>
