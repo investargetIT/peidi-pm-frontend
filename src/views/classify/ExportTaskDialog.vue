@@ -25,9 +25,6 @@ const currentUser = ref({
   userId: ddUserInfo?.userid || ""
 });
 
-// 是否钉钉环境（仅钉钉环境开放钉钉通讯录多选）
-const isDingTalk = navigator.userAgent.includes("DingTalk");
-
 // 多选承接人仅对以下用户开放
 const MULTI_WORKER_EXPORT_USER_IDS = [
   "1926449443739600965", // 沈皓钰
@@ -314,7 +311,6 @@ const handleCancel = () => {
           </el-button>
         </div>
         <span v-if="!canMultiSelect" class="tip-text">固定为当前登录用户，不可更改</span>
-        <span v-else-if="!isDingTalk" class="tip-text">非钉钉环境仅支持选择外包承接人</span>
       </el-form-item>
     </el-form>
     <template #footer>

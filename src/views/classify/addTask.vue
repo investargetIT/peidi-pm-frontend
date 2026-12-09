@@ -795,11 +795,8 @@ const onPersonPickerConfirm = (users: any[]) => {
   }
 };
 const openWorkers = () => {
-  if (isDingTalk && workerDetailModalRef.value) {
-    workerDetailModalRef.value.handleShow();
-  } else {
-    openPersonPicker("workers");
-  }
+  // 承接人统一走弹窗：内部用组织树(PersonPicker)，外部用下拉，钉钉/非钉钉都支持
+  workerDetailModalRef.value?.handleShow();
 };
 // #endregion
 
