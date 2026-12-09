@@ -848,7 +848,7 @@ const exportDialogClose = () => {
 
 /* ===== 中间搜索区：独立卡片分块 ===== */
 .filter-card {
-  padding: 16px 18px 2px;
+  padding: 16px 18px 12px;
   margin-bottom: 18px;
   background: #f7f9fc;
   border: 1px solid var(--pure-border-color);
@@ -891,6 +891,10 @@ const exportDialogClose = () => {
 .filter-actions-left {
   display: flex;
   gap: 10px;
+}
+
+.filter-actions-left .el-button + .el-button {
+  margin-left: 0;
 }
 
 .op-btns {
