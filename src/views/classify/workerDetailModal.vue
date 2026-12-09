@@ -19,6 +19,8 @@ const props = defineProps<Props>()
 const emit = defineEmits(['refresh'])
 
 const DINGTALK_CORP_ID = "dingfc722e531a4125b735c2f4657eb6378f";
+// 非钉钉环境下无法调用钉钉通讯录选择器，仅保留外包承接人选择
+const isDingTalk = navigator.userAgent.includes("DingTalk");
 const dialogVisible = ref(false);
 
 const workerExMap = ref([{
@@ -144,14 +146,16 @@ defineExpose({
 <template>
   <el-dialog v-model="dialogVisible" title="承接人" width="500" :close-on-click-modal="false">
     <div>
-      <el-divider content-position="left"><b>内部</b></el-divider>
-      <el-tag v-for="(item, index) in workers" :key="item.userId" closable :type="'info'" @close="deleteWorker(index)"
-        style="margin-right: 10px;">
-        {{ item.userName }}
-      </el-tag>
-      <el-button @click="choosePerson()">+</el-button>
+      <template v-if="isDingTalk">
+        <el-divider content-position="left"><b>内部</b></el-divider>
+        <el-tag v-for="(item, index) in workers" :key="item.userId" closable :type="'info'" @close="deleteWorker(index)"
+          style="margin-right: 10px;">
+          {{ item.userName }}
+        </el-tag>
+        <el-button @click="choosePerson()">+</el-button>
 
-      <div style="height: 20px;"></div>
+        <div style="height: 20px;"></div>
+      </template>
       <el-divider content-position="left"><b>外部</b></el-divider>
       <el-select v-model="workersExIds" multiple placeholder="选择外部承接人">
         <el-option v-for="item in workerExMap" :key="item.id" :label="item.name" :value="item.id" />

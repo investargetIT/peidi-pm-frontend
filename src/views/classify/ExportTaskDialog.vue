@@ -2,7 +2,8 @@
 import { ref } from "vue";
 import { getTaskPage, getOneTask } from "../../api/pmApi";
 import { message, closeAllMessage } from "@/utils/message";
-import { extractInfo } from "./utils";
+import { extractInfo, extractEmplId } from "./utils";
+import WorkerDetailModal from "./workerDetailModal.vue";
 
 // 读取当前钉钉登录用户
 let ddUserInfo: any = localStorage.getItem("ddUserInfo");
@@ -16,11 +17,60 @@ const dialogVisible = ref(true);
 // 交付时间（期望完成时间）范围
 const dateRange = ref<[string, string] | null>(null);
 
-// 承接人固定为当前登录用户，不可修改
+// 当前登录用户，作为承接人默认值
 const currentUser = ref({
   name: ddUserInfo?.name || "",
   userId: ddUserInfo?.userid || ""
 });
+
+// 是否钉钉环境（仅钉钉环境开放钉钉通讯录多选）
+const isDingTalk = navigator.userAgent.includes("DingTalk");
+
+// 多选承接人仅对以下用户开放
+const MULTI_WORKER_EXPORT_USER_IDS = [
+  "1926449443739600965", // 沈皓钰
+  "1874713377599172609" // 熊玉葵
+];
+const getCurrentUserIds = () => {
+  let checkInfo: any = {};
+  try {
+    checkInfo = JSON.parse(localStorage.getItem("user-check-info") || "{}");
+  } catch {
+    checkInfo = {};
+  }
+  return [
+    ddUserInfo?.userid,
+    ddUserInfo?.userId,
+    ddUserInfo?.id,
+    checkInfo?.userid,
+    checkInfo?.userId,
+    checkInfo?.id
+  ]
+    .filter(Boolean)
+    .map(id => String(id).trim());
+};
+const canMultiSelect = getCurrentUserIds().some(id =>
+  MULTI_WORKER_EXPORT_USER_IDS.includes(id)
+);
+
+// 已选承接人，默认本人
+const selectedWorkers = ref<any[]>([
+  {
+    userId: currentUser.value.userId,
+    userName: currentUser.value.name,
+    name: currentUser.value.name,
+    identify: "worker",
+    emplId: currentUser.value.userId
+  }
+]);
+
+const workerModalRef = ref();
+const handleRemoveWorker = (index: number) => {
+  selectedWorkers.value.splice(index, 1);
+};
+const handleWorkerRefresh = (data: any[]) => {
+  selectedWorkers.value = data || [];
+};
 
 /** 组合人名字符串 */
 const joinNames = (list: any[]) => {
@@ -125,9 +175,18 @@ const handleExport = async () => {
     return;
   }
 
+  // 未开放多选的用户固定导出本人
+  const workerIds = canMultiSelect
+    ? extractEmplId(selectedWorkers.value).filter(Boolean)
+    : [currentUser.value.userId].filter(Boolean);
+  if (!workerIds.length) {
+    message("请至少选择一位承接人", { type: "warning" });
+    return;
+  }
+
   const [startDate, endDate] = dateRange.value;
 
-  // 查询条件：交付时间范围 + 承接人=当前登录用户
+  // 查询条件：交付时间范围 + 承接人（多选用 &#& 拼接，与任务列表筛选一致）
   // 日期范围查询类型约定为 betweenStr，searchValue 传 "开始日期,结束日期"（逗号分隔字符串）
   const searchArr: any[] = [
     {
@@ -138,7 +197,7 @@ const handleExport = async () => {
     {
       searchName: "worker",
       searchType: "like",
-      searchValue: currentUser.value.userId
+      searchValue: workerIds.join("&#&")
     }
   ];
 
@@ -226,8 +285,27 @@ const handleCancel = () => {
         />
       </el-form-item>
       <el-form-item label="承接人">
-        <el-tag type="info">{{ currentUser.name }}</el-tag>
-        <span class="tip-text">（固定为当前登录用户，不可更改）</span>
+        <div class="worker-select">
+          <el-tag
+            v-for="(item, index) in selectedWorkers"
+            :key="item.userId || item.emplId || index"
+            :closable="canMultiSelect"
+            :disable-transitions="false"
+            type="info"
+            @close="handleRemoveWorker(index)"
+          >
+            {{ item.userName || item.name }}
+          </el-tag>
+          <el-button v-if="canMultiSelect" @click="workerModalRef?.handleShow()">
+            + 选择承接人
+          </el-button>
+        </div>
+        <span v-if="!canMultiSelect" class="tip-text">
+          （固定为当前登录用户，不可更改）
+        </span>
+        <span v-else-if="!isDingTalk" class="tip-text">
+          （非钉钉环境仅支持选择外包承接人）
+        </span>
       </el-form-item>
     </el-form>
     <template #footer>
@@ -238,10 +316,23 @@ const handleCancel = () => {
         </el-button>
       </div>
     </template>
+
+    <WorkerDetailModal
+      v-if="canMultiSelect"
+      ref="workerModalRef"
+      :workersData="selectedWorkers"
+      @refresh="handleWorkerRefresh"
+    />
   </el-dialog>
 </template>
 
 <style scoped>
+.worker-select {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
 .tip-text {
   font-size: 12px;
   color: #999;
