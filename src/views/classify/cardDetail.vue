@@ -97,20 +97,24 @@ const examine = () => {
 </script>
 
 <style scoped>
-.card {
-  /* Add your card styles here */
-}
-
 .card-header {
-  /* Add your header styles here */
   position: relative;
+  display: flex;
+  align-items: center;
+
+  h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    color: #1f2329;
+  }
 }
 
-.card-body {
-  /* Add your body styles here */
+.card-header :deep(h3) {
+  margin: 0;
 }
 
-.card-footer {
-  /* Add your footer styles here */
+.el-card :deep(.el-card__header) {
+  padding: 14px 20px;
 }
 </style>
