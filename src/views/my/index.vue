@@ -407,32 +407,39 @@ const allLength = ref(0);
         </div>
       </div>
       <div class="filter-card">
-      <el-form :inline="true" :model="form" class="filter-form">
-        <el-form-item style="width: 20%" label="任务状态">
-          <el-select v-model="form.status" placeholder="任务状态">
-            <el-option v-for="item in taskStatus" :label="item.value" :value="item.id"></el-option>
-          </el-select>
-        </el-form-item>
-        <el-form-item style="width: 20%" label="优先级">
-          <el-select v-model="form.priority" placeholder="优先级">
-            <el-option v-for="item in priorityEnum" :label="item.value" :value="item.id"></el-option>
-          </el-select>
-        </el-form-item>
-        <!-- <el-form-item style="width: 30%;" label="任务类型">
-          <el-select v-model="form.workType" placeholder="任务类型">
-            <el-option v-for="item in taskTypeEnum" :label="item.value" :value="item.id"></el-option>
-          </el-select>
-        </el-form-item> -->
-        <el-form-item style="width: 10%">
-          <el-input v-model="form.topic" placeholder="主题/描述内容"></el-input>
-        </el-form-item>
-        <el-form-item style="width: 15%">
-          <el-input v-model="form.description" placeholder="描述内容"></el-input>
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" icon="search" @click="getCurrentPage">搜索</el-button>
-          <el-button icon="refresh" @click="clear">清空</el-button>
-        </el-form-item>
+      <el-form :model="form" label-position="top" class="filter-form">
+        <el-row :gutter="16">
+          <el-col :xs="12" :sm="8" :md="6">
+            <el-form-item label="任务状态">
+              <el-select v-model="form.status" placeholder="任务状态">
+                <el-option v-for="item in taskStatus" :label="item.value" :value="item.id"></el-option>
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :xs="12" :sm="8" :md="6">
+            <el-form-item label="优先级">
+              <el-select v-model="form.priority" placeholder="优先级">
+                <el-option v-for="item in priorityEnum" :label="item.value" :value="item.id"></el-option>
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :xs="12" :sm="8" :md="6">
+            <el-form-item label="主题">
+              <el-input v-model="form.topic" placeholder="主题/描述内容"></el-input>
+            </el-form-item>
+          </el-col>
+          <el-col :xs="12" :sm="8" :md="6">
+            <el-form-item label="描述内容">
+              <el-input v-model="form.description" placeholder="描述内容"></el-input>
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <div class="filter-actions">
+          <div class="filter-actions-left">
+            <el-button type="primary" icon="search" @click="getCurrentPage">搜索</el-button>
+            <el-button icon="refresh" @click="clear">清空</el-button>
+          </div>
+        </div>
       </el-form>
       </div>
       <el-table :row-class-name="tableRowClassName" :data="currentPage" style="
@@ -633,7 +640,7 @@ const allLength = ref(0);
 
 .filter-form {
   :deep(.el-form-item) {
-    margin-right: 16px;
+    margin-right: 0;
     margin-bottom: 14px;
   }
 
@@ -644,8 +651,20 @@ const allLength = ref(0);
 
   :deep(.el-select),
   :deep(.el-input) {
-    min-width: 148px;
+    width: 100%;
   }
+}
+
+.filter-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 4px;
+}
+
+.filter-actions-left {
+  display: flex;
+  gap: 10px;
 }
 
 :deep(.el-table) {
