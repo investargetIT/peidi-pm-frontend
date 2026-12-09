@@ -551,63 +551,71 @@ const exportDialogClose = () => {
         <el-tab-pane v-for="item in workTypeEnum" :label="renderTabLabel(item)" :name="item.id"></el-tab-pane>
       </el-tabs>
       <div class="filter-card">
-      <el-form :inline="true" :model="form" class="filter-form">
-        <el-form-item style="width: 30%" label="任务状态">
-          <el-select v-model="form.status" placeholder="任务状态">
-            <el-option v-for="item in taskStatus" :label="item.value" :value="item.id"></el-option>
-          </el-select>
-        </el-form-item>
-        <el-form-item style="width: 30%" label="优先级">
-          <el-select v-model="form.priority" placeholder="优先级" clearable>
-            <el-option v-for="item in priorityEnum" :label="item.value" :value="item.id"></el-option>
-          </el-select>
-        </el-form-item>
-        <el-form-item style="width: 30%" label="任务类型">
-          <el-select v-model="form.workType" placeholder="任务类型">
-            <el-option v-for="item in taskTypeEnum" :label="item.value?.split('&')[0]" :value="item.id"></el-option>
-          </el-select>
-        </el-form-item>
-        <br />
-        <el-form-item style="width: 30%" label="需求发起人">
-          <el-tag v-for="tag in form.requester" :key="tag" :disable-transitions="false">
-            {{ tag.name }}
-          </el-tag>
-          <el-button class="button-new-tag" size="default" @click="choosePerson('contacter')">
-            + 需求发起人
-          </el-button>
-        </el-form-item>
-        <el-form-item style="width: 30%" label="承接人">
-          <el-tag v-for="tag in form.assignee" :key="tag" :disable-transitions="false">
-            {{ tag.name }}
-          </el-tag>
-          <el-button class="button-new-tag" size="default" @click="workerDetailModalRef && workerDetailModalRef.handleShow()">
-            + 承接人
-          </el-button>
-        </el-form-item>
-        <el-form-item style="width: 15%" label="主题">
-          <el-input v-model="form.topic" placeholder="主题"></el-input>
-        </el-form-item>
-        <el-form-item style="width: 15%" label="描述内容">
-          <el-input v-model="form.description" placeholder="描述内容"></el-input>
-        </el-form-item>
-        <br />
-
-        <el-row :gutter="20">
-          <el-col :span="14">
-            <el-form-item>
-              <el-button type="primary" icon="search" @click="getCurrentPage">搜索</el-button>
-              <el-button icon="refresh" @click="clear">清空</el-button>
+      <el-form :model="form" label-position="top" class="filter-form">
+        <el-row :gutter="16">
+          <el-col :xs="12" :sm="8" :md="6">
+            <el-form-item label="任务状态">
+              <el-select v-model="form.status" placeholder="任务状态">
+                <el-option v-for="item in taskStatus" :label="item.value" :value="item.id"></el-option>
+              </el-select>
             </el-form-item>
           </el-col>
-
-          <el-col :span="10" style="text-align: right">
-            <el-form-item>
-              <el-button type="primary" icon="download" @click="exportDialogShow = true">
-                导出
-              </el-button>
+          <el-col :xs="12" :sm="8" :md="6">
+            <el-form-item label="优先级">
+              <el-select v-model="form.priority" placeholder="优先级" clearable>
+                <el-option v-for="item in priorityEnum" :label="item.value" :value="item.id"></el-option>
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :xs="12" :sm="8" :md="6">
+            <el-form-item label="任务类型">
+              <el-select v-model="form.workType" placeholder="任务类型">
+                <el-option v-for="item in taskTypeEnum" :label="item.value?.split('&')[0]" :value="item.id"></el-option>
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :xs="12" :sm="8" :md="6">
+            <el-form-item label="主题">
+              <el-input v-model="form.topic" placeholder="主题"></el-input>
+            </el-form-item>
+          </el-col>
+          <el-col :xs="24" :sm="12" :md="6">
+            <el-form-item label="需求发起人">
+              <div class="filter-person">
+                <el-tag v-for="tag in form.requester" :key="tag" :disable-transitions="false">
+                  {{ tag.name }}
+                </el-tag>
+                <el-button class="button-new-tag" size="small" @click="choosePerson('contacter')">
+                  + 需求发起人
+                </el-button>
+              </div>
+            </el-form-item>
+          </el-col>
+          <el-col :xs="24" :sm="12" :md="6">
+            <el-form-item label="承接人">
+              <div class="filter-person">
+                <el-tag v-for="tag in form.assignee" :key="tag" :disable-transitions="false">
+                  {{ tag.name }}
+                </el-tag>
+                <el-button class="button-new-tag" size="small" @click="workerDetailModalRef && workerDetailModalRef.handleShow()">
+                  + 承接人
+                </el-button>
+              </div>
+            </el-form-item>
+          </el-col>
+          <el-col :xs="24" :sm="24" :md="12">
+            <el-form-item label="描述内容">
+              <el-input v-model="form.description" placeholder="描述内容"></el-input>
             </el-form-item>
           </el-col>
         </el-row>
+        <div class="filter-actions">
+          <div class="filter-actions-left">
+            <el-button type="primary" icon="search" @click="getCurrentPage">搜索</el-button>
+            <el-button icon="refresh" @click="clear">清空</el-button>
+          </div>
+          <el-button type="primary" icon="download" @click="exportDialogShow = true">导出</el-button>
+        </div>
       </el-form>
       </div>
       <el-table :data="currentPage" style="
@@ -848,7 +856,7 @@ const exportDialogClose = () => {
 
 .filter-form {
   :deep(.el-form-item) {
-    margin-right: 16px;
+    margin-right: 0;
     margin-bottom: 14px;
   }
 
@@ -859,8 +867,29 @@ const exportDialogClose = () => {
 
   :deep(.el-select),
   :deep(.el-input) {
-    min-width: 148px;
+    width: 100%;
   }
+}
+
+.filter-person {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  width: 100%;
+  min-height: 32px;
+}
+
+.filter-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 4px;
+}
+
+.filter-actions-left {
+  display: flex;
+  gap: 10px;
 }
 
 /* ===== 表格统一美化 ===== */
