@@ -4,6 +4,7 @@ import { getTaskPage, getOneTask } from "../../api/pmApi";
 import { message, closeAllMessage } from "@/utils/message";
 import { extractInfo, extractEmplId } from "./utils";
 import WorkerDetailModal from "./workerDetailModal.vue";
+import { Download, Plus } from "@element-plus/icons-vue";
 
 // 读取当前钉钉登录用户
 let ddUserInfo: any = localStorage.getItem("ddUserInfo");
@@ -14,6 +15,7 @@ if (ddUserInfo) {
 const emit = defineEmits(["close"]);
 
 const dialogVisible = ref(true);
+const exporting = ref(false);
 // 交付时间（期望完成时间）范围
 const dateRange = ref<[string, string] | null>(null);
 
@@ -186,6 +188,8 @@ const handleExport = async () => {
 
   const [startDate, endDate] = dateRange.value;
 
+  exporting.value = true;
+
   // 查询条件：交付时间范围 + 承接人（多选用 &#& 拼接，与任务列表筛选一致）
   // 日期范围查询类型约定为 betweenStr，searchValue 传 "开始日期,结束日期"（逗号分隔字符串）
   const searchArr: any[] = [
@@ -261,6 +265,8 @@ const handleExport = async () => {
     console.error("导出失败:", error);
     closeAllMessage();
     message("导出失败，请重试", { type: "error" });
+  } finally {
+    exporting.value = false;
   }
 };
 
@@ -270,8 +276,14 @@ const handleCancel = () => {
 </script>
 
 <template>
-  <el-dialog v-model="dialogVisible" title="导出任务" width="520" :close-on-click-modal="false" @close="handleCancel">
-    <el-form label-width="90px">
+  <el-dialog v-model="dialogVisible" width="520" :close-on-click-modal="false" @close="handleCancel" class="export-dialog">
+    <template #header>
+      <div class="export-header">
+        <el-icon class="export-header-icon"><Download /></el-icon>
+        <span>导出任务</span>
+      </div>
+    </template>
+    <el-form label-width="90px" class="export-form">
       <el-form-item label="交付时间">
         <el-date-picker
           v-model="dateRange"
@@ -296,23 +308,21 @@ const handleCancel = () => {
           >
             {{ item.userName || item.name }}
           </el-tag>
-          <el-button v-if="canMultiSelect" @click="workerModalRef?.handleShow()">
-            + 选择承接人
+          <el-button v-if="canMultiSelect" size="small" class="worker-add" @click="workerModalRef?.handleShow()">
+            <el-icon><Plus /></el-icon>
+            <span>选择承接人</span>
           </el-button>
         </div>
-        <span v-if="!canMultiSelect" class="tip-text">
-          （固定为当前登录用户，不可更改）
-        </span>
-        <span v-else-if="!isDingTalk" class="tip-text">
-          （非钉钉环境仅支持选择外包承接人）
-        </span>
+        <span v-if="!canMultiSelect" class="tip-text">固定为当前登录用户，不可更改</span>
+        <span v-else-if="!isDingTalk" class="tip-text">非钉钉环境仅支持选择外包承接人</span>
       </el-form-item>
     </el-form>
     <template #footer>
-      <div class="dialog-footer">
+      <div class="export-footer">
         <el-button @click="handleCancel">取消</el-button>
-        <el-button color="#171719" type="primary" @click="handleExport">
-          导出
+        <el-button type="primary" :loading="exporting" @click="handleExport">
+          <el-icon v-if="!exporting"><Download /></el-icon>
+          <span>导出</span>
         </el-button>
       </div>
     </template>
@@ -327,15 +337,58 @@ const handleCancel = () => {
 </template>
 
 <style scoped>
+.export-header {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 16px;
+  font-weight: 700;
+  color: #1f2329;
+}
+
+.export-header-icon {
+  font-size: 18px;
+  color: var(--el-color-primary);
+}
+
+.export-form :deep(.el-form-item__label) {
+  font-weight: 600;
+  color: #1f2329;
+}
+
 .worker-select {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+  width: 100%;
 }
+
+.worker-select .el-tag {
+  color: #1f2329;
+  background: var(--el-color-primary-light-9);
+  border-color: var(--el-color-primary-light-7);
+  border-radius: 999px;
+}
+
+.worker-add {
+  color: var(--el-color-primary);
+}
+
 .tip-text {
+  display: block;
+  margin-top: 6px;
   font-size: 12px;
-  color: #999;
-  margin-left: 8px;
+  color: var(--el-text-color-secondary);
+}
+
+.export-footer {
+  display: flex;
+  gap: 12px;
+  justify-content: flex-end;
+}
+
+.export-footer .el-button + .el-button {
+  margin-left: 0;
 }
 </style>
