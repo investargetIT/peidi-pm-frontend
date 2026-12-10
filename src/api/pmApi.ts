@@ -269,10 +269,6 @@ export const getUploadExaminationPath = () => {
   return http.request("get", baseUrlApi("/kpi-examination/upload/examination"));
 };
 
-const testBaseUrlApi = (url: string) => {
-  return `http://12.18.1.36:8087/pm${url}`;
-};
-
 // 获取设计师考核记录结果
 export const getDesignerExaminationRecordResult = (params: {
   end: string;

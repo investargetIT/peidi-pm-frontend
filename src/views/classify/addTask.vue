@@ -445,7 +445,7 @@ const taskRules = ref({
   attachments: [{ required: false, message: "附件上传", trigger: "change" }],
   links: [{ required: false, message: "链接上传", trigger: "change" }],
   workContentId: [
-    { required: isEdit, message: "选择工作内容", trigger: "blur" }
+    { required: true, message: "请选择工作内容", trigger: "change" }
   ]
 });
 const formRef = ref(null);
@@ -527,6 +527,15 @@ const changePri = () => {
     newTaskData.value.priorityId = Math.max(typePri, contentPrii);
   }
 }
+// 当前选择是否为「个人事务」（公共类型）
+const isPersonalMatter = () => {
+  const lv1 = workTypeMap.value.find(
+    i => String(i.id) === String(newTaskData.value.workTypeId)
+  );
+  if (!lv1) return false;
+  return lv1.level1 === "个人事务" || Number(lv1.deptId) <= 0;
+};
+
 const addNewTask = async () => {
   if (!formRef.value) {
     return;
@@ -553,7 +562,11 @@ const addNewTask = async () => {
         priorityId: newTaskData.value.priorityId,
         taskTypeId: newTaskData.value.taskTypeId,
         title: newTaskData.value.taskTheme,
-        workTypeId: newTaskData.value.workContentId || newTaskData.value.workTypeId
+        workTypeId: newTaskData.value.workContentId || newTaskData.value.workTypeId,
+        // 个人事务：传自己的 dingId 作为 personalMatterUserId
+        ...(isPersonalMatter()
+          ? { personalMatterUserId: ddUserInfo.userid }
+          : {})
       }).then(res => {
         const { code, data } = res;
         if (code == 200) {
@@ -922,7 +935,7 @@ watch(
       <el-row :gutter="20">
         <el-col :span="8">
           <el-form-item label="任务类型" prop="taskTypeId">
-            <el-select :disabled="isEdit" v-model="newTaskData.taskTypeId" @change="changePri" placeholder="选择任务类型">
+            <el-select :validate-event="false" :disabled="isEdit" v-model="newTaskData.taskTypeId" @change="changePri" placeholder="选择任务类型">
               <el-option v-for="item in taskTypeMap" :label="item.value" :value="item.id" />
             </el-select>
             <div v-if="isEdit" class="field-hint">
@@ -933,7 +946,7 @@ watch(
         </el-col>
         <el-col :span="8">
           <el-form-item class="flex" label="工作类型" prop="workTypeId">
-            <el-select :disabled="isEdit" class="flex-1" v-model="newTaskData.workTypeId"
+            <el-select :validate-event="false" :disabled="isEdit" class="flex-1" v-model="newTaskData.workTypeId"
               @change="workTypeChange(false)" placeholder="选择工作类型">
               <el-option v-for="item in workTypeMap" :label="item.level1" :value="item.id" />
             </el-select>
@@ -945,7 +958,7 @@ watch(
         </el-col>
         <el-col :span="8">
           <el-form-item class="flex" label="工作内容" prop="workContentId">
-            <el-select :disabled="!newTaskData.workTypeId" class="flex-1" v-model="newTaskData.workContentId"
+            <el-select :validate-event="false" :disabled="!newTaskData.workTypeId" class="flex-1" v-model="newTaskData.workContentId"
               placeholder="选择工作内容" @change="workContentChange">
               <el-option v-for="item in workContentList" :label="item.level2" :value="item.id" />
             </el-select>
@@ -974,29 +987,29 @@ watch(
       <el-row :gutter="20">
         <el-col :span="6">
           <el-form-item label="任务优先级" prop="priorityId">
-            <el-select :disabled="!isEdit" v-model="newTaskData.priorityId" placeholder="选择任务优先级">
+            <el-select :validate-event="false" :disabled="!isEdit" v-model="newTaskData.priorityId" placeholder="选择任务优先级">
               <el-option v-for="item in priMap" :label="item.value" :value="item.id" />
             </el-select>
             <div v-if="!isEdit" class="field-hint">
               <el-icon><InfoFilled /></el-icon>
-              <span>新建时由任务类型自动带出，编辑/分配时由管理员调整</span>
+              <span>新建时由任务类型自动带出；分配/编辑时由所属部门负责人调整</span>
             </div>
           </el-form-item>
         </el-col>
         <el-col :span="6">
           <el-form-item label="任务等级" prop="difficulty">
-            <el-select :disabled="!isEdit" v-model="newTaskData.difficulty" placeholder="选择任务等级">
+            <el-select :validate-event="false" :disabled="!isEdit" v-model="newTaskData.difficulty" placeholder="选择任务等级">
               <el-option v-for="item in [1,2,3,4,5]" :label="item" :value="item" />
             </el-select>
             <div v-if="!isEdit" class="field-hint">
               <el-icon><InfoFilled /></el-icon>
-              <span>由管理员在分配任务时填写</span>
+              <span>由所属部门负责人在分配/编辑时填写</span>
             </div>
           </el-form-item>
         </el-col>
         <el-col :span="12">
           <el-form-item label="期望结束日期" prop="expectEndDate">
-            <el-date-picker class="!w-full" :disabled="isEdit" v-model="newTaskData.expectEndDate" format="YYYY/MM/DD"
+            <el-date-picker :validate-event="false" class="!w-full" :disabled="isEdit" v-model="newTaskData.expectEndDate" format="YYYY/MM/DD"
               value-format="YYYY-MM-DD" type="date" :placeholder="isDesignWorkType ? '请与设计师沟通确保时间达成一致' : '选择期望结束日期'" />
           </el-form-item>
         </el-col>
@@ -1006,7 +1019,7 @@ watch(
           <el-form-item label="预估工时" prop="predictDuration">
             <el-input :disabled="isNew || isMy" type="number" v-model="newTaskData.predictDuration" autocomplete="off">
               <template #append>
-                <el-select :disabled="isNew || isMy" class="notShowSufix" v-model="workTimeType"
+                <el-select :validate-event="false" :disabled="isNew || isMy" class="notShowSufix" v-model="workTimeType"
                   @change="changeWorkTimeType" placeholder="工时单位" style="width: 115px">
                   <el-option label="小时" value="1" />
                   <el-option label="天" value="2" />
@@ -1015,19 +1028,19 @@ watch(
             </el-input>
             <div v-if="isNew || isMy" class="field-hint">
               <el-icon><InfoFilled /></el-icon>
-              <span>由管理员在分配承接人时填写</span>
+              <span>由所属部门负责人在分配承接人时填写</span>
             </div>
           </el-form-item>
         </el-col>
         <el-col :span="12">
           <el-form-item label="交付时间" prop="endTime">
-            <el-date-picker class="!w-full" :disabled-date="disabledDate" :disabled="isNew || isMy" format="YYYY/MM/DD"
+            <el-date-picker :validate-event="false" class="!w-full" :disabled-date="disabledDate" :disabled="isNew || isMy" format="YYYY/MM/DD"
               value-format="YYYY-MM-DD" v-model="newTaskData.endTime" type="date" placeholder="选择交付时间" />
-            <!-- <el-date-picker class="!w-full" :disabled-date="disabledDate" :disabled="isEdit"
+            <!-- <el-date-picker :validate-event="false" class="!w-full" :disabled-date="disabledDate" :disabled="isEdit"
               v-model="newTaskData.endTime" type="date" placeholder="选择交付时间" /> -->
             <div v-if="isNew || isMy" class="field-hint">
               <el-icon><InfoFilled /></el-icon>
-              <span>由管理员在分配承接人时填写</span>
+              <span>由所属部门负责人在分配承接人时填写</span>
             </div>
           </el-form-item>
         </el-col>
@@ -1058,7 +1071,7 @@ watch(
             <el-icon v-if="!isNew && !isMy" class="person-chip-close" @click="delteHelper(index)"><Close /></el-icon>
           </span>
           <span v-if="!newTaskData.workers.length" class="person-placeholder">
-            {{ (isNew || isMy) ? '新建任务后由管理员分配承接人' : '请选择承接人' }}
+            {{ (isNew || isMy) ? '新建任务后由所属部门负责人分配承接人' : '请选择承接人' }}
           </span>
           <el-button class="person-add" :disabled="isNew || isMy" text circle @click="openWorkers">
             <el-icon><Plus /></el-icon>

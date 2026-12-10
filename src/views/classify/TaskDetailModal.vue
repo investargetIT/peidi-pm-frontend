@@ -73,22 +73,19 @@
         <el-row :gutter="20">
           <el-col :span="12">
             <el-form-item label="预估工时">
-              <el-input class=" !w-12 !text-center"
-                v-if="taskData.predictDuration !== null" type="number" v-model="taskData.predictDuration"
+              <el-input class=" !w-12 !text-center" type="number" v-model="taskData.predictDuration"
                 :disabled="!canExamineTask(taskData) && !isSuperAdminUser"></el-input>
-              <span class="duration-unit" v-if="taskData.predictDuration !== null">小时</span>
-              <span v-if="taskData.predictDuration === null">无</span>
+              <span class="duration-unit">小时</span>
             </el-form-item>
           </el-col>
 
           <el-col :span="12">
             <el-form-item label="交付时间">
-              <el-date-picker v-if="taskData.endTime !== null" class="!w-[200px] !text-center"
+              <el-date-picker class="!w-[200px] !text-center"
                 :disabled-date="disabledDate"
                 :disabled="!canExamineTask(taskData) && !updateExpectData(taskData) && !isSuperAdminUser"
                 format="YYYY/MM/DD" value-format="YYYY-MM-DD" v-model="taskData.endTime" type="date"
                 placeholder="选择交付时间" />
-              <span v-if="taskData.endTime === null">无</span>
             </el-form-item>
           </el-col>
         </el-row>

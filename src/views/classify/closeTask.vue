@@ -1,14 +1,13 @@
 <template>
   <div>
-    <el-dialog v-model="dialogVisible" title="关闭任务" width="30%">
-      <el-form :model="form" ref="formRef" :rules="rules" label-width="120px">
+    <el-dialog v-model="dialogVisible" title="关闭任务" width="560px" align-center :close-on-click-modal="false">
+      <el-form :model="form" ref="formRef" :rules="rules" label-position="top">
         <el-form-item label="工作内容" prop="workContent">
-          <el-input v-model="form.workContent" :placeholder="`${username} 标记为任务关闭`" :disabled="true" :readonly="true"
-            :required="true"></el-input>
+          <div class="close-workcontent">{{ form.workContent }}</div>
         </el-form-item>
         <el-form-item label="附加描述" prop="description">
-          <el-input type="textarea" :rows="3" resize="vertical" placeholder="填写关闭原因 / 附加说明"
-            v-model="form.description" :required="true"></el-input>
+          <el-input type="textarea" :rows="4" resize="vertical" placeholder="填写关闭原因 / 附加说明（必填）"
+            v-model="form.description"></el-input>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -128,6 +127,16 @@ watch(() => dialogVisible.value, (newVal) => {
 </script>
 
 <style scoped>
+.close-workcontent {
+  width: 100%;
+  padding: 8px 12px;
+  font-size: 14px;
+  color: #1f2329;
+  background: #f7f9fc;
+  border: 1px solid var(--pure-border-color);
+  border-radius: 8px;
+}
+
 .dialog-footer {
   display: flex;
   gap: 12px;

@@ -1,48 +1,44 @@
 <template>
   <el-dialog :close-on-click-modal="false" :width="'80%'" :close-on-press-escape="false" :show-close="false"
     v-model="jjj">
-    <el-card v-if="detail.contacters">
-      <template #header>
-        <div class="card-header relative">
-          <h3>任务详情</h3>
-          <el-icon @click="emit('close')" color="red" class=" cursor-pointer !absolute right-0 top-0 !w-8 !h-8">
-            <Close class="!w-6 !h-6" />
-          </el-icon>
-        </div>
-      </template>
-      <p class=" mb-1">
-        <span class=" font-semibold mr-2">工作内容:</span>
-        <span>{{ detail.workContent }}</span>
-      </p>
-      <p class=" mb-1">
-        <span class=" font-semibold mr-2">优先级:</span>
-        <span>{{ detail.priorityName }}</span>
-      </p>
-      <p class=" mb-1">
-        <span class=" font-semibold mr-2">任务主题:</span>
-        <span>{{ detail.workTypeName }}</span>
-      </p>
-      <p class=" mb-1">
-        <span class=" font-semibold mr-2">需求发起人:</span>
-        <span>{{ detail.contacters.map(item => item.userName).join('、') }}</span>
-      </p>
-      <p class=" mb-1">
-        <span class=" font-semibold mr-2">期望完成时间:</span>
-        <span>{{ detail.expectEndDate }}</span>
-      </p>
-      <p class=" mb-1">
-        <span class=" font-semibold mr-2">任务状态:</span>
-        <span>{{ detail.statusName }}</span>
-      </p>
-      <template #footer>
-        <div class="w-full flex gap-2 items-center">
-          <el-button type="primary" v-if="!detail.workers?.length" :disabled="detail.statusName != '待处理'"
-            @click="examine">分配任务</el-button>
-          <el-tag v-if="detail.workers?.length" type="primary" effect="light" round>已分配</el-tag>
-          <el-button :disabled="detail.workers?.length || detail.statusName != '待处理'" @click="close">关闭任务</el-button>
-        </div>
-      </template>
-    </el-card>
+    <template #header>
+      <div class="card-detail-header">
+        <span class="card-detail-title">任务详情</span>
+        <el-icon class="card-detail-close" @click="emit('close')">
+          <Close />
+        </el-icon>
+      </div>
+    </template>
+    <div v-if="detail.contacters" class="card-detail-body">
+      <el-descriptions :column="2" border>
+        <el-descriptions-item label="工作内容">
+          {{ detail.workContent || "-" }}
+        </el-descriptions-item>
+        <el-descriptions-item label="优先级">
+          <Level :level="detail.priorityName" />
+        </el-descriptions-item>
+        <el-descriptions-item label="任务主题">
+          {{ detail.workTypeName || "-" }}
+        </el-descriptions-item>
+        <el-descriptions-item label="需求发起人">
+          {{ detail.contacters?.length ? detail.contacters.map(i => i.userName).join("、") : "-" }}
+        </el-descriptions-item>
+        <el-descriptions-item label="期望完成时间">
+          {{ detail.expectEndDate || "-" }}
+        </el-descriptions-item>
+        <el-descriptions-item label="任务状态">
+          <TaskStatus :statusName="detail.statusName" />
+        </el-descriptions-item>
+      </el-descriptions>
+    </div>
+    <template #footer>
+      <div class="card-detail-footer">
+        <el-button :disabled="detail.workers?.length || detail.statusName != '待处理'" @click="close">关闭任务</el-button>
+        <el-tag v-if="detail.workers?.length" type="primary" effect="light" round>已分配</el-tag>
+        <el-button type="primary" v-if="!detail.workers?.length" :disabled="detail.statusName != '待处理'"
+          @click="examine">分配任务</el-button>
+      </div>
+    </template>
   </el-dialog>
 </template>
 
@@ -57,6 +53,9 @@ import {
   updateTask
 } from "../../api/pmApi";
 import { useRouter } from 'vue-router';
+import { ElMessageBox } from 'element-plus';
+import Level from "../../components/Common/level.vue";
+import TaskStatus from "../../components/Common/taskStatus.vue";
 const router = useRouter();
 const jjj = ref(true)
 const { visible, detailId } = defineProps(['visible', 'detailId'])
@@ -81,8 +80,16 @@ getOneTask({
 });
 
 const close = () => {
-  emit('closeTask', detail.value);
-  emit('close')
+  ElMessageBox.confirm("确定要关闭该任务吗？", "关闭确认", {
+    type: "warning",
+    confirmButtonText: "关闭",
+    cancelButtonText: "取消"
+  })
+    .then(() => {
+      emit('closeTask', detail.value);
+      emit('close');
+    })
+    .catch(() => {});
 }
 
 const examine = () => {
@@ -97,24 +104,54 @@ const examine = () => {
 </script>
 
 <style scoped>
-.card-header {
-  position: relative;
+.card-detail-header {
   display: flex;
   align-items: center;
-
-  h3 {
-    margin: 0;
-    font-size: 16px;
-    font-weight: 700;
-    color: #1f2329;
-  }
+  justify-content: space-between;
 }
 
-.card-header :deep(h3) {
-  margin: 0;
+.card-detail-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #1f2329;
 }
 
-.el-card :deep(.el-card__header) {
-  padding: 14px 20px;
+.card-detail-close {
+  font-size: 18px;
+  color: var(--el-color-danger);
+  cursor: pointer;
+}
+
+.card-detail-body {
+  overflow: hidden;
+  border-radius: 10px;
+}
+
+.card-detail-body :deep(.el-descriptions__label) {
+  width: 120px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #606266;
+  background: #f7f9fc;
+}
+
+.card-detail-body :deep(.el-descriptions__content) {
+  font-size: 14px;
+  color: #1f2329;
+}
+
+.card-detail-body :deep(.el-descriptions__cell) {
+  padding: 14px 16px;
+}
+
+.card-detail-footer {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.card-detail-footer .el-button + .el-button {
+  margin-left: 0;
 }
 </style>

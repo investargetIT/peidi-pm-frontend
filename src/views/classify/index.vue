@@ -102,7 +102,15 @@ const buildTabParams = (deptId: any) => ({
   ])
 });
 
-// 非超管：本部门的工作类型 + 公共类型（deptId=0，如「个人事务」）合并去重
+// 公共类型（全员可见）的部门标识：历史上用过 0，现在后端是 -1；这里都当作"非正数=公共"
+const PUBLIC_DEPT_IDS = [-1, 0];
+const isPublicDept = (deptId: any) => {
+  if (deptId === null || deptId === undefined || deptId === "") return false;
+  const n = Number(deptId);
+  return !Number.isNaN(n) && n <= 0;
+};
+
+// 非超管：本部门的工作类型 + 公共类型（deptId<=0，如「个人事务」）合并去重
 const loadWorkTypeTabs = async () => {
   const isSuper = await isSuperAdmin();
   isSuperAdminUser.value = isSuper;
@@ -113,15 +121,15 @@ const loadWorkTypeTabs = async () => {
     list = res?.data || [];
   } else {
     const deptId = ddUserInfo?.dept_id_list?.[0];
-    const [deptRes, publicRes] = await Promise.all([
-      deptId != null
-        ? getTaskTypeApi(buildTabParams(deptId))
-        : Promise.resolve({ data: [] } as any),
-      getTaskTypeApi(buildTabParams(0))
-    ]);
+    const reqs: Promise<any>[] = [];
+    if (deptId != null) reqs.push(getTaskTypeApi(buildTabParams(deptId)));
+    PUBLIC_DEPT_IDS.forEach(id => reqs.push(getTaskTypeApi(buildTabParams(id))));
+    const results = await Promise.all(reqs);
     const map = new Map();
-    [...(deptRes?.data || []), ...(publicRes?.data || [])].forEach(item => {
-      if (item && !map.has(item.id)) map.set(item.id, item);
+    results.forEach(r => {
+      (r?.data || []).forEach(item => {
+        if (item && !map.has(item.id)) map.set(item.id, item);
+      });
     });
     list = Array.from(map.values());
   }
@@ -137,10 +145,10 @@ const loadWorkTypeTabs = async () => {
     item.workerAds = [item.userId];
   });
 
-  // 公共类型（deptId=0，如「个人事务」）默认排第一个
+  // 公共类型（deptId<=0，如「个人事务」）默认排第一个
   workTypeEnum.value.sort((a, b) => {
-    const pa = String(a.deptId) === "0" ? 0 : 1;
-    const pb = String(b.deptId) === "0" ? 0 : 1;
+    const pa = isPublicDept(a.deptId) ? 0 : 1;
+    const pb = isPublicDept(b.deptId) ? 0 : 1;
     return pa - pb;
   });
 
