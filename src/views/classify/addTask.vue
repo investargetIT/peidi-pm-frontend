@@ -32,10 +32,10 @@ import {
   RefreshLeft,
   Plus,
   Download,
-  UploadFilled,
   Link,
   InfoFilled
 } from "@element-plus/icons-vue";
+import UploadIcon from "@iconify-icons/ri/upload-2-line";
 
 const isDesignWorkType = computed(() => {
   const designWorkTypes = ["包装设计", "品牌设计", "集团设计"];
@@ -44,8 +44,16 @@ const isDesignWorkType = computed(() => {
 });
 const workContentMap = ref([])
 const handleRemove = (uploadFile, uploadFiles) => {
+  const name =
+    uploadFile?.name || uploadFile?.realFileName || uploadFile?.row?.name || "";
   return ElMessageBox.confirm(
-    `确认删除该文件吗?`
+    name ? `确认删除文件「${name}」吗？` : "确认删除该文件吗？",
+    "删除附件",
+    {
+      type: "warning",
+      confirmButtonText: "删除",
+      cancelButtonText: "取消"
+    }
   ).then(
     () => true,
     () => false
@@ -343,8 +351,16 @@ const newTaskDataDefault = {
 const newTaskData = ref(JSON.parse(JSON.stringify(newTaskDataDefault)));
 
 const resetData = () => {
-  newTaskData.value = JSON.parse(JSON.stringify(newTaskDataDefault));
-  downloadFileName.value = [];
+  ElMessageBox.confirm("确认重置表单吗？已填写的内容将被清空且不可恢复。", "重置确认", {
+    type: "warning",
+    confirmButtonText: "重置",
+    cancelButtonText: "取消"
+  })
+    .then(() => {
+      newTaskData.value = JSON.parse(JSON.stringify(newTaskDataDefault));
+      downloadFileName.value = [];
+    })
+    .catch(() => {});
 };
 if (isNew) {
   newTaskData.value.contacters = [
@@ -1063,8 +1079,8 @@ watch(
   chaohuiDownload(val.realFileName || val?.row?.name || val.name);
             }
             " list-type="text">
-          <el-button :disabled="newTaskData.statusName == '已完成'">
-            <el-icon><UploadFilled /></el-icon>
+          <el-button class="upload-btn" :disabled="newTaskData.statusName == '已完成'">
+            <span class="upload-btn-icon"><IconifyIconOffline :icon="UploadIcon" /></span>
             <span>选择文件</span>
           </el-button>
           <template #tip>
@@ -1326,6 +1342,28 @@ watch(
   margin-top: 4px;
   font-size: 12px;
   color: var(--el-text-color-secondary);
+}
+
+.upload-btn {
+  color: var(--el-color-primary);
+  border: 1px dashed var(--el-color-primary-light-5);
+  border-radius: 8px;
+
+  &:hover {
+    color: var(--el-color-primary);
+    background: var(--el-color-primary-light-9);
+    border-color: var(--el-color-primary);
+  }
+
+  .upload-btn-icon {
+    display: inline-flex;
+    margin-right: 6px;
+
+    svg {
+      width: 16px;
+      height: 16px;
+    }
+  }
 }
 
 :deep(.upload-demo) {
