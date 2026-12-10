@@ -23,6 +23,9 @@
         <el-descriptions-item label="需求发起人">
           {{ detail.contacters?.length ? detail.contacters.map(i => i.userName).join("、") : "-" }}
         </el-descriptions-item>
+        <el-descriptions-item label="负责人">
+          {{ leaderNamesFromWorkers(detail.workerAds, userNameMap) || "-" }}
+        </el-descriptions-item>
         <el-descriptions-item label="期望完成时间">
           {{ detail.expectEndDate || "-" }}
         </el-descriptions-item>
@@ -56,11 +59,13 @@ import { useRouter } from 'vue-router';
 import { ElMessageBox } from 'element-plus';
 import Level from "../../components/Common/level.vue";
 import TaskStatus from "../../components/Common/taskStatus.vue";
+import { useUserNameMap, leaderNamesFromWorkers } from "@/utils/userNameMap";
 const router = useRouter();
 const jjj = ref(true)
 const { visible, detailId } = defineProps(['visible', 'detailId'])
 const emit = defineEmits(['closeTask', 'close','examine'])
 const detail = ref({})
+const userNameMap = useUserNameMap();
 getOneTask({
   id: detailId
 }).then(res => {

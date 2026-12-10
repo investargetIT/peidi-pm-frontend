@@ -758,7 +758,7 @@ const exportDialogClose = () => {
             <span class="clickable-topic" @click="handleTopicClick(scope.row)">{{ scope.row.title }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="contacters" label="需求发起人">
+        <el-table-column prop="contacters" label="需求发起人" min-width="150">
           <template #header="{ column }">
             <el-tooltip :content="column.label" placement="top" :show-after="150">
               <span class="th-title">{{ column.label }}</span>
@@ -1250,6 +1250,12 @@ const exportDialogClose = () => {
 
 :deep(.el-table td.el-table__cell) {
   height: 50px;
+}
+
+/* 内容列正常换行显示，避免被省略/裁切 */
+:deep(.el-table td.el-table__cell .cell) {
+  white-space: normal;
+  word-break: break-word;
 }
 
 :deep(.el-table__inner-wrapper::before) {

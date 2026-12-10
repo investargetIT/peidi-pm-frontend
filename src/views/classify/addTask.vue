@@ -26,6 +26,7 @@ import WorkerDetailModal from "./workerDetailModal.vue";
 import PersonPicker from "./components/PersonPicker.vue";
 import { getUserPage } from "@/api/ui";
 import DefaultAvatar from "@/assets/user.jpg";
+import { useUserNameMap, leaderNamesFromWorkers } from "@/utils/userNameMap";
 import {
   CircleCheckFilled,
   Plus,
@@ -206,6 +207,7 @@ if (ddUserInfo) {
 const isNew = actionType == "new";
 const isEdit = actionType == "edit"
 const isMy = actionType == 'my';
+const userNameMap = useUserNameMap();
 
 console.log("taskData", taskData);
 
@@ -911,6 +913,10 @@ watch(
           <span>已自动保存于 {{ lastSavedAtText }}</span>
         </div>
       </div>
+      <div class="task-owner-bar" v-if="isEdit">
+        <span class="task-owner-label">负责人</span>
+        <span class="task-owner-value">{{ leaderNamesFromWorkers(taskData?.workerAds, userNameMap) || "-" }}</span>
+      </div>
       <div class="section-title">基础信息</div>
       <el-row :gutter="20">
         <el-col :span="12">
@@ -1241,6 +1247,27 @@ watch(
 
   .el-button {
     min-width: 108px;
+  }
+}
+
+.task-owner-bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  background: #f7f9fc;
+  border: 1px dashed var(--el-border-color);
+  border-radius: 8px;
+
+  .task-owner-label {
+    color: #8a919f;
+  }
+
+  .task-owner-value {
+    font-weight: 600;
+    color: #1f2329;
   }
 }
 

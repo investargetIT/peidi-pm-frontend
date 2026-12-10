@@ -15,11 +15,14 @@
         <Level :level="taskData.priorityName" />
         <span class="task-title">{{ taskData.title }}</span>
       </div>
-      <div class="task-detail-header">
-        <span class="task-created-updated">
-          创建于 {{ dayjs(taskData.createdAt).format("YYYY/MM/DD") }} 最近更新于
-          {{ dayjs(taskData.updateAt).format("YYYY/MM/DD") }}
+      <div class="task-meta" v-if="taskData.contacters">
+        <span class="meta-owner">
+          负责人：<b>{{ leaderNamesFromWorkers(taskData.workerAds, userNameMap) || "-" }}</b>
         </span>
+        <span class="meta-dot">·</span>
+        <span>创建于 {{ dayjs(taskData.createdAt).format("YYYY/MM/DD") }}</span>
+        <span class="meta-dot">·</span>
+        <span>最近更新于 {{ dayjs(taskData.updateAt).format("YYYY/MM/DD") }}</span>
       </div>
       <div v-if="taskData.contacters" class="detail-info">
       <el-form :model="taskForm">
@@ -285,6 +288,7 @@ import {
   ElMessageBox
 } from "element-plus";
 import Level from "../../components/Common/level.vue";
+import { useUserNameMap, leaderNamesFromWorkers } from "@/utils/userNameMap";
 import { privortyMap } from "../common/common";
 import {
   getTaskRecord,
@@ -510,6 +514,7 @@ const { taskDetail } = defineProps({
 });
 
 const taskData = ref({});
+const userNameMap = useUserNameMap();
 const taskDataBackup = ref({});
 const workRecords = ref([]);
 const activeTab = ref("workRecord");
@@ -801,6 +806,29 @@ const workerDetailModalRefresh = (data) => {
 .task-created-updated {
   font-size: 12px;
   color: #9aa0a6;
+}
+
+.task-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 14px;
+  font-size: 12px;
+  color: #9aa0a6;
+
+  .meta-dot {
+    color: #d0d3d9;
+  }
+
+  .meta-owner {
+    color: #8a919f;
+
+    b {
+      font-weight: 600;
+      color: #1f2329;
+    }
+  }
 }
 
 .duration-unit {
