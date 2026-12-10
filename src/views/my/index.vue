@@ -39,6 +39,7 @@ import {
 } from "element-plus";
 import { updateExpectData, isSuperAdmin } from "../../utils/permission";
 import Level from "../../components/Common/level.vue";
+import TaskStatus from "../../components/Common/taskStatus.vue";
 import { useRoute } from 'vue-router'
 import CloseTask from "../classify/closeTask.vue";
 const route = useRoute()
@@ -97,12 +98,24 @@ const nonceStr = "pmUsed";
 
 const currentPage = ref([]);
 const pageSizeArr = ref([5, 10, 15, 20]);
-const pageSize = ref(pageSizeArr.value[1]);
+const MY_PAGE_SIZE_KEY = "peidi-my-pageSize";
+const savedPageSize = Number(localStorage.getItem(MY_PAGE_SIZE_KEY));
+const pageSize = ref(
+  pageSizeArr.value.includes(savedPageSize)
+    ? savedPageSize
+    : pageSizeArr.value[1]
+);
 
 const handleSizeChange = (val: number) => {
   pageSize.value = val;
+  localStorage.setItem(MY_PAGE_SIZE_KEY, String(val));
 };
-const currentPageNum = ref(1);
+const MY_PAGE_NUM_KEY = "peidi-my-pageNum";
+const savedPageNum = Number(localStorage.getItem(MY_PAGE_NUM_KEY));
+const currentPageNum = ref(savedPageNum >= 1 ? savedPageNum : 1);
+watch(currentPageNum, val => {
+  if (val >= 1) localStorage.setItem(MY_PAGE_NUM_KEY, String(val));
+});
 
 const getAllCateFun = () => {
   getAllCate({}).then(res => {
@@ -167,16 +180,25 @@ const getCurrentPage = () => {
     searchStr: JSON.stringify(searchArr),
     sortStr: JSON.stringify([{ "sortName": "expectEndDate", "sortType": "desc" }])
   }).then(res => {
-    console.log("res", res);
     if (res?.code) {
+      const total = res?.data?.total || 0;
+      const pages = Math.max(1, Math.ceil(total / Number(pageSize.value)));
+      // 页码越界兜底，和任务列表一致
+      if (total > 0 && currentPageNum.value > pages) {
+        currentPageNum.value = pages;
+        return;
+      }
+      if (total === 0 && currentPageNum.value !== 1) {
+        currentPageNum.value = 1;
+        return;
+      }
       currentPage.value = res?.data?.records || [];
       currentPage.value.map(item => {
         item.workerAds = [
           { userId: extractInfo(item.workTypeName).workerMasterId }
         ];
       });
-      console.log("currentPage", currentPage.value);
-      allLength.value = res.data.total;
+      allLength.value = total;
     }
   });
 };
@@ -211,10 +233,16 @@ const rules = ref({
 });
 
 // 定义数据
-const activeTab = ref("creator");
+const MY_TAB_KEY = "peidi-my-activeTab";
+const activeTab = ref(
+  localStorage.getItem(MY_TAB_KEY) === "worker" ? "worker" : "creator"
+);
 if (route.query.tabName == 'worker') {
   activeTab.value = 'worker'
 }
+watch(activeTab, val => {
+  if (val) localStorage.setItem(MY_TAB_KEY, String(val));
+});
 const form = ref({
   status: "",
   priority: "",
@@ -390,37 +418,18 @@ const allLength = ref(0);
       <!-- <el-tabs v-model="activeTab" @tab-click="handleTabClick">
         <el-tab-pane v-for="item in workTypeEnum" :label="item.showValue" :name="item.id"></el-tab-pane>
       </el-tabs> -->
-      <div class="w-full h-[50px] bg-[#f2f2f3] flex p-2 justify-between mb-6">
-        <div @click="activeTab = 'creator'" :class="[
-            'cursor-pointer',
-            'text-center',
-            'leading-[35px]',
-            'w-[50%]',
-            'h-full',
-            activeTab == 'creator' ? 'bg-white' : ''
-          ]">
-          我发起的任务
-        </div>
-        <div @click="activeTab = 'worker'" :class="[
-            'cursor-pointer',
-            'text-center',
-            'leading-[35px]',
-            'align-middle',
-            'w-[50%]',
-            'h-full',
-            activeTab == 'worker' ? 'bg-white' : ''
-          ]">
-          分配给我的任务
-        </div>
+      <div class="seg-tabs">
+        <button type="button" class="seg-tab" :class="{ active: activeTab == 'creator' }"
+          @click="activeTab = 'creator'">我发起的任务</button>
+        <button type="button" class="seg-tab" :class="{ active: activeTab == 'worker' }"
+          @click="activeTab = 'worker'">分配给我的任务</button>
       </div>
       <div class="filter-card">
       <el-form :model="form" label-position="top" class="filter-form">
         <el-row :gutter="16">
           <el-col :xs="12" :sm="8" :md="6">
-            <el-form-item label="任务状态">
-              <el-select v-model="form.status" placeholder="任务状态">
-                <el-option v-for="item in taskStatus" :label="item.value" :value="item.id"></el-option>
-              </el-select>
+            <el-form-item label="任务主题">
+              <el-input v-model="form.topic" placeholder="任务主题"></el-input>
             </el-form-item>
           </el-col>
           <el-col :xs="12" :sm="8" :md="6">
@@ -431,8 +440,10 @@ const allLength = ref(0);
             </el-form-item>
           </el-col>
           <el-col :xs="12" :sm="8" :md="6">
-            <el-form-item label="任务主题">
-              <el-input v-model="form.topic" placeholder="任务主题"></el-input>
+            <el-form-item label="任务状态">
+              <el-select v-model="form.status" placeholder="任务状态">
+                <el-option v-for="item in taskStatus" :label="item.value" :value="item.id"></el-option>
+              </el-select>
             </el-form-item>
           </el-col>
           <el-col :xs="12" :sm="8" :md="6">
@@ -498,7 +509,7 @@ const allLength = ref(0);
             <span class="duration-cell">{{ formatDuration(scope.row.predictDuration) }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="expectEndDate" label="期望完成时间"></el-table-column>
+        <el-table-column prop="expectEndDate" label="期望完成时间" min-width="150"></el-table-column>
         <el-table-column prop="endTime" label="交付时间">
           <template #default="scope">
             <span>{{ scope.row.endTime ? scope.row.endTime : "-" }}</span>
@@ -506,11 +517,14 @@ const allLength = ref(0);
         </el-table-column>
         <el-table-column prop="statusName" label="任务状态">
           <template #default="scope">
-            <span @click="doCommunicate(scope.row)" :class="[
-                scope.row.statusName == '待沟通'
-                  ? 'underline cursor-pointer'
-                  : ''
-              ]">{{ scope.row.statusName ? scope.row.statusName : "-" }}</span>
+            <span
+              v-if="scope.row.statusName == '待沟通'"
+              class="status-clickable"
+              @click="doCommunicate(scope.row)"
+            >
+              <TaskStatus :statusName="scope.row.statusName" />
+            </span>
+            <TaskStatus v-else :statusName="scope.row.statusName" />
           </template>
         </el-table-column>
         <el-table-column prop="closeDescriptionExt" label="关闭原因">
@@ -526,9 +540,9 @@ const allLength = ref(0);
             <span v-else>-</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="120" align="center">
+        <el-table-column fixed="right" label="快捷操作" width="180" align="center">
           <template #default="scope">
-            <el-button @click="closeTask(scope.row)"
+            <el-button size="small" @click="closeTask(scope.row)"
             v-if="scope.row.statusName != '已关闭'"
               :disabled="!isSuperAdminUser && ((scope.row.statusName != '待处理' && scope.row.statusName != '退回修改') || (scope.row.workers?.length && scope.row.predictDuration))">
               关闭
@@ -696,6 +710,43 @@ const allLength = ref(0);
   border-radius: 10px;
 }
 
+/* 顶部切换：与任务列表胶囊 Tab 一致 */
+.seg-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.seg-tab {
+  height: 34px;
+  padding: 0 16px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #6b7280;
+  cursor: pointer;
+  background: #f7f9fc;
+  border: 1px solid var(--pure-border-color);
+  border-radius: 8px;
+  transition:
+    color 0.2s ease,
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.seg-tab:hover {
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  border-color: var(--el-color-primary-light-5);
+}
+
+.seg-tab.active {
+  color: #fff;
+  background: var(--el-color-primary);
+  border-color: var(--el-color-primary);
+  box-shadow: 0 2px 8px rgb(9 52 139 / 25%);
+}
+
 .filter-form {
   :deep(.el-form-item) {
     margin-right: 0;
@@ -752,6 +803,10 @@ const allLength = ref(0);
   white-space: nowrap;
   background: var(--el-color-primary-light-9);
   border-radius: 999px;
+}
+
+.status-clickable {
+  cursor: pointer;
 }
 
 :deep(.el-table) {

@@ -154,6 +154,10 @@ getTaskTypeApi({})
             newTaskData.value.workTypeId = workTypeMap.value.find(i => i.level1 == isLevel2.level1).id;
             workTypeChange(true);
           }
+          // 恢复草稿后重新计算模板文件，避免刷新后模板消失
+          if (newTaskData.value.workContentId) {
+            workContentChange();
+          }
           message("已恢复上次未提交的内容", { type: "success" });
         }
       } catch (e) {
