@@ -4,6 +4,7 @@ import { getDeptTree } from "@/api/attendance";
 import { getUserPage } from "@/api/ui";
 import { message } from "@/utils/message";
 import { Search } from "@element-plus/icons-vue";
+import DefaultAvatar from "@/assets/user.jpg";
 
 export interface PickerUser {
   name: string;
@@ -175,8 +176,8 @@ function confirm() {
         <template #default="{ data }">
           <span class="picker-node">
             <img
-              v-if="data.isEmp && data.avatar"
-              :src="data.avatar"
+              v-if="data.isEmp"
+              :src="data.avatar || DefaultAvatar"
               class="picker-avatar"
             />
             <span :class="{ 'picker-emp': data.isEmp }">{{ data.label }}</span>

@@ -24,6 +24,8 @@ import { message } from "@/utils/message";
 import { ElLoading, ElMessageBox } from "element-plus";
 import WorkerDetailModal from "./workerDetailModal.vue";
 import PersonPicker from "./components/PersonPicker.vue";
+import { getUserPage } from "@/api/ui";
+import DefaultAvatar from "@/assets/user.jpg";
 import {
   CircleCheckFilled,
   Check,
@@ -350,7 +352,31 @@ if (isNew) {
       name: ddUserInfo.name,
       emplId: ddUserInfo.userid
     }
-  ]
+  ];
+  // 拉取当前用户头像，避免新建时需求发起人头像显示为灰色占位
+  if (ddUserInfo?.userid) {
+    getUserPage({
+      pageNo: 1,
+      pageSize: 1,
+      searchStr: JSON.stringify([
+        {
+          searchName: "dingId",
+          searchType: "equals",
+          searchValue: ddUserInfo.userid
+        }
+      ])
+    })
+      .then((res: any) => {
+        const avatarUrl = res?.data?.records?.[0]?.avatarUrl;
+        if (avatarUrl) {
+          newTaskData.value.contacters = newTaskData.value.contacters.map(
+            (c: any) =>
+              c.emplId === ddUserInfo.userid ? { ...c, avatar: avatarUrl } : c
+          );
+        }
+      })
+      .catch(() => {});
+  }
 }
 const delteHelper = index => {
   if (isMy) {
@@ -989,7 +1015,7 @@ watch(
       <el-form-item label="需求发起人" prop="contacters">
         <div class="person-field" :class="{ 'is-empty': !newTaskData.contacters.length }">
           <span v-for="(item, index) in newTaskData.contacters" :key="item.emplId || item.name" class="person-chip">
-            <el-avatar :size="22" :src="item.avatar || undefined">{{ (item.name || '').slice(-2) }}</el-avatar>
+            <el-avatar :size="22" :src="item.avatar || DefaultAvatar">{{ (item.name || '').slice(-2) }}</el-avatar>
             <span class="person-chip-name">{{ item.name }}</span>
             <el-icon v-if="!isEdit" class="person-chip-close" @click="deleteHoster(index)"><Close /></el-icon>
           </span>
@@ -1006,7 +1032,7 @@ watch(
       <el-form-item label="承接人" prop="workers">
         <div class="person-field" :class="{ 'is-empty': !newTaskData.workers.length, 'is-disabled': isNew || isMy }">
           <span v-for="(item, index) in newTaskData.workers" :key="item.emplId || item.name" class="person-chip">
-            <el-avatar :size="22" :src="item.avatar || undefined">{{ (item.name || '').slice(-2) }}</el-avatar>
+            <el-avatar :size="22" :src="item.avatar || DefaultAvatar">{{ (item.name || '').slice(-2) }}</el-avatar>
             <span class="person-chip-name">{{ item.name }}</span>
             <el-icon v-if="!isNew && !isMy" class="person-chip-close" @click="delteHelper(index)"><Close /></el-icon>
           </span>
