@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, computed } from "vue";
+import { ref, watch, computed, nextTick } from "vue";
 import * as dd from "dingtalk-jsapi";
 import { initDingH5RemoteDebug } from "dingtalk-h5-remote-debug";
 import cardDetail from "./cardDetail.vue";
@@ -128,6 +128,8 @@ getTaskTypeApi({})
         workTypeChange(true);
       }
       console.log('newTaskData.value', newTaskData.value);
+      // 数据回填后清一次校验，避免打开修改任务就出现"任务等级"等必填警告
+      nextTick(() => formRef.value?.clearValidate());
     }
 
     // 新增模式：尝试恢复无感暂存

@@ -5,9 +5,10 @@ import LayNotice from "../lay-notice/index.vue";
 import LayNavMix from "../lay-sidebar/NavMix.vue";
 import LaySidebarFullScreen from "../lay-sidebar/components/SidebarFullScreen.vue";
 import LaySidebarTopCollapse from "../lay-sidebar/components/SidebarTopCollapse.vue";
-import { computed, reactive, ref } from "vue";
+import { computed, reactive, ref, onMounted } from "vue";
 import { useRoute } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
+import { isSuperAdmin } from "@/utils/permission";
 
 import LogoutBoxRLine from "@iconify-icons/ri/logout-box-r-line";
 import LockIcon from "@iconify-icons/ri/lock-password-line";
@@ -20,6 +21,14 @@ import { updateUserPassword } from "@/api/user";
 
 const route = useRoute();
 const pageTitle = computed(() => (route.meta?.title as string) || "");
+
+// 当前用户角色（任务系统）：超管 / 员工
+const isAdmin = ref(false);
+onMounted(() => {
+  isSuperAdmin()
+    .then(v => (isAdmin.value = v))
+    .catch(() => {});
+});
 
 const {
   layout,
@@ -142,6 +151,9 @@ const handleLogout = () => {
         <span class="el-dropdown-link navbar-bg-hover select-none">
           <img :src="userAvatar" class="user-avatar" />
           <span v-if="username" class="user-name">{{ username }}</span>
+          <el-tag class="role-tag" size="small" :type="isAdmin ? 'primary' : 'info'" effect="light" round>
+            {{ isAdmin ? "超管" : "员工" }}
+          </el-tag>
           <span class="user-caret">
             <IconifyIconOffline :icon="ArrowDownIcon" />
           </span>
@@ -307,6 +319,11 @@ const handleLogout = () => {
         font-weight: 600;
         text-overflow: ellipsis;
         white-space: nowrap;
+      }
+
+      .role-tag {
+        flex: none;
+        margin-left: 2px;
       }
 
       .user-caret {

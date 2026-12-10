@@ -94,48 +94,66 @@ if (ddUserInfo) {
 }
 const nonceStr = "pmUsed";
 // 判断当前是否是管理员，加上是否是管理员的判断
-let params = {};
 const isSuperAdminUser = ref(false);
- isSuperAdmin()
- .then(res => {
-   if (res) {
-     params = {}
-   } else {
-     params.searchStr = JSON.stringify([{
-       searchName: "deptId",
-       searchType: "equals",
-       searchValue: ddUserInfo?.dept_id_list[0]
-     }]);
-   }
-   isSuperAdminUser.value =res;
-   getTaskTypeApi(params)
-     .then(res => {
-       const { code, data } = res;
-       if (code == 200) {
-         data.map(item => {
-           // if (item.level == 1) {
-           //   workTypeMap.value.push(JSON.parse(JSON.stringify(item)))
-           // }
-           if (item.level == 1) {
-             workTypeEnum.value.push(JSON.parse(JSON.stringify(item)))
-           }
-         })
-         workTypeEnum.value.map(item => {
-           item.showValue = item.level1;
-           item.workerAds = [item.userId];
-         });
-         console.log('workTypeEnum.value', workTypeEnum.value);
 
-         // 优先恢复上次选中的 Tab（刷新后保持不变），否则默认第一个
-         const savedActiveTab = localStorage.getItem("peidi-task-activeTab");
-         const savedItem = workTypeEnum.value.find(
-           item => String(item.id) === String(savedActiveTab)
-         );
-         activeTab.value = savedItem ? savedItem.id : workTypeEnum.value[0]?.id
-         getCurrentPage();
-       }
-     })
- })
+const buildTabParams = (deptId: any) => ({
+  searchStr: JSON.stringify([
+    { searchName: "deptId", searchType: "equals", searchValue: deptId }
+  ])
+});
+
+// 非超管：本部门的工作类型 + 公共类型（deptId=0，如「个人事务」）合并去重
+const loadWorkTypeTabs = async () => {
+  const isSuper = await isSuperAdmin();
+  isSuperAdminUser.value = isSuper;
+
+  let list: any[] = [];
+  if (isSuper) {
+    const res = await getTaskTypeApi({});
+    list = res?.data || [];
+  } else {
+    const deptId = ddUserInfo?.dept_id_list?.[0];
+    const [deptRes, publicRes] = await Promise.all([
+      deptId != null
+        ? getTaskTypeApi(buildTabParams(deptId))
+        : Promise.resolve({ data: [] } as any),
+      getTaskTypeApi(buildTabParams(0))
+    ]);
+    const map = new Map();
+    [...(deptRes?.data || []), ...(publicRes?.data || [])].forEach(item => {
+      if (item && !map.has(item.id)) map.set(item.id, item);
+    });
+    list = Array.from(map.values());
+  }
+
+  workTypeEnum.value = [];
+  list.forEach(item => {
+    if (item.level == 1) {
+      workTypeEnum.value.push(JSON.parse(JSON.stringify(item)));
+    }
+  });
+  workTypeEnum.value.forEach(item => {
+    item.showValue = item.level1;
+    item.workerAds = [item.userId];
+  });
+
+  // 公共类型（deptId=0，如「个人事务」）默认排第一个
+  workTypeEnum.value.sort((a, b) => {
+    const pa = String(a.deptId) === "0" ? 0 : 1;
+    const pb = String(b.deptId) === "0" ? 0 : 1;
+    return pa - pb;
+  });
+
+  // 优先恢复上次选中的 Tab（刷新后保持不变），否则默认第一个
+  const savedActiveTab = localStorage.getItem("peidi-task-activeTab");
+  const savedItem = workTypeEnum.value.find(
+    item => String(item.id) === String(savedActiveTab)
+  );
+  activeTab.value = savedItem ? savedItem.id : workTypeEnum.value[0]?.id;
+  getCurrentPage();
+};
+
+loadWorkTypeTabs();
  const taskUnassigned = ref([]);
 const getTaskUnassignedFun = () => {
   getTaskUnassigned({
