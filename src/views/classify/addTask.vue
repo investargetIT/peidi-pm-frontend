@@ -31,7 +31,8 @@ import {
   Plus,
   Download,
   UploadFilled,
-  Link
+  Link,
+  InfoFilled
 } from "@element-plus/icons-vue";
 
 const isDesignWorkType = computed(() => {
@@ -856,11 +857,19 @@ watch(
         <el-col :span="12">
           <el-form-item label="任务主题" prop="taskTheme">
             <el-input :disabled="isEdit" v-model="newTaskData.taskTheme" autocomplete="off" />
+            <div v-if="isEdit" class="field-hint">
+              <el-icon><InfoFilled /></el-icon>
+              <span>编辑模式下不可修改</span>
+            </div>
           </el-form-item>
         </el-col>
         <el-col :span="12">
           <el-form-item label="业务单元" prop="businessUnit">
             <el-input disabled v-model="newTaskData.businessUnit"></el-input>
+            <div class="field-hint">
+              <el-icon><InfoFilled /></el-icon>
+              <span>根据当前登录人所在部门自动带出</span>
+            </div>
           </el-form-item>
         </el-col>
       </el-row>
@@ -870,6 +879,10 @@ watch(
             <el-select :disabled="isEdit" v-model="newTaskData.taskTypeId" @change="changePri" placeholder="选择任务类型">
               <el-option v-for="item in taskTypeMap" :label="item.value" :value="item.id" />
             </el-select>
+            <div v-if="isEdit" class="field-hint">
+              <el-icon><InfoFilled /></el-icon>
+              <span>编辑模式下不可修改</span>
+            </div>
           </el-form-item>
         </el-col>
         <el-col :span="8">
@@ -878,6 +891,10 @@ watch(
               @change="workTypeChange(false)" placeholder="选择工作类型">
               <el-option v-for="item in workTypeMap" :label="item.level1" :value="item.id" />
             </el-select>
+            <div v-if="isEdit" class="field-hint">
+              <el-icon><InfoFilled /></el-icon>
+              <span>编辑模式下不可修改</span>
+            </div>
           </el-form-item>
         </el-col>
         <el-col :span="8">
@@ -886,6 +903,10 @@ watch(
               placeholder="选择工作内容" @change="workContentChange">
               <el-option v-for="item in workContentList" :label="item.level2" :value="item.id" />
             </el-select>
+            <div v-if="!newTaskData.workTypeId" class="field-hint">
+              <el-icon><InfoFilled /></el-icon>
+              <span>请先选择「工作类型」</span>
+            </div>
             <div v-if="downloadFileName.length" class="download-links">
               <el-link
                 v-for="item in downloadFileName"
@@ -909,6 +930,10 @@ watch(
             <el-select :disabled="!isEdit" v-model="newTaskData.priorityId" placeholder="选择任务优先级">
               <el-option v-for="item in priMap" :label="item.value" :value="item.id" />
             </el-select>
+            <div v-if="!isEdit" class="field-hint">
+              <el-icon><InfoFilled /></el-icon>
+              <span>新建时由任务类型自动带出，编辑/分配时由管理员调整</span>
+            </div>
           </el-form-item>
         </el-col>
         <el-col :span="6">
@@ -916,6 +941,10 @@ watch(
             <el-select :disabled="!isEdit" v-model="newTaskData.difficulty" placeholder="选择任务等级">
               <el-option v-for="item in [1,2,3,4,5]" :label="item" :value="item" />
             </el-select>
+            <div v-if="!isEdit" class="field-hint">
+              <el-icon><InfoFilled /></el-icon>
+              <span>由管理员在分配任务时填写</span>
+            </div>
           </el-form-item>
         </el-col>
         <el-col :span="12">
@@ -937,6 +966,10 @@ watch(
                 </el-select>
               </template>
             </el-input>
+            <div v-if="isNew || isMy" class="field-hint">
+              <el-icon><InfoFilled /></el-icon>
+              <span>由管理员在分配承接人时填写</span>
+            </div>
           </el-form-item>
         </el-col>
         <el-col :span="12">
@@ -945,6 +978,10 @@ watch(
               value-format="YYYY-MM-DD" v-model="newTaskData.endTime" type="date" placeholder="选择交付时间" />
             <!-- <el-date-picker class="!w-full" :disabled-date="disabledDate" :disabled="isEdit"
               v-model="newTaskData.endTime" type="date" placeholder="选择交付时间" /> -->
+            <div v-if="isNew || isMy" class="field-hint">
+              <el-icon><InfoFilled /></el-icon>
+              <span>由管理员在分配承接人时填写</span>
+            </div>
           </el-form-item>
         </el-col>
       </el-row>
@@ -960,6 +997,10 @@ watch(
           <el-button class="person-add" :disabled="isEdit" text circle @click="choosePerson('contacters')">
             <el-icon><Plus /></el-icon>
           </el-button>
+        </div>
+        <div v-if="isEdit" class="field-hint">
+          <el-icon><InfoFilled /></el-icon>
+          <span>编辑模式下不可修改需求发起人</span>
         </div>
       </el-form-item>
       <el-form-item label="承接人" prop="workers">
@@ -1223,6 +1264,22 @@ watch(
 .person-add {
   margin-left: auto;
   color: var(--el-color-primary);
+}
+
+.field-hint {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  width: 100%;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--el-text-color-secondary);
+
+  .el-icon {
+    flex: none;
+    color: var(--el-color-primary);
+  }
 }
 
 .download-links {
