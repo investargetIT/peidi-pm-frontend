@@ -1,5 +1,11 @@
 <script lang="ts" setup>
 import addTask from "../classify/addTask.vue";
+import { ddAuthFun } from "@/utils/ddApi";
+
+// 钉钉环境：配置 jsapi（dd.config），否则独立新建页的钉钉通讯录选人无法弹出
+if (navigator.userAgent.includes("DingTalk")) {
+  ddAuthFun();
+}
 </script>
 
 <template>

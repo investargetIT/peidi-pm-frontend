@@ -655,7 +655,7 @@ const allLength = ref(0);
     &.is-active {
       color: #fff;
       background: var(--el-color-primary);
-      box-shadow: 0 2px 8px rgb(9 52 139 / 22%);
+      box-shadow: 0 2px 8px rgb(72 112 253 / 22%);
     }
   }
 
@@ -717,8 +717,10 @@ const allLength = ref(0);
 }
 
 .seg-tab {
+  box-sizing: border-box;
   height: 34px;
   padding: 0 16px;
+  font-family: inherit;
   font-size: 14px;
   font-weight: 600;
   color: #6b7280;
@@ -743,7 +745,7 @@ const allLength = ref(0);
   color: #fff;
   background: var(--el-color-primary);
   border-color: var(--el-color-primary);
-  box-shadow: 0 2px 8px rgb(9 52 139 / 25%);
+  box-shadow: 0 2px 8px rgb(72 112 253 / 25%);
 }
 
 .filter-form {

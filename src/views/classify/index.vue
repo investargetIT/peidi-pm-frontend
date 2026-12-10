@@ -979,7 +979,7 @@ const exportDialogClose = () => {
     &.is-active {
       color: #fff;
       background: var(--el-color-primary);
-      box-shadow: 0 2px 8px rgb(9 52 139 / 22%);
+      box-shadow: 0 2px 8px rgb(72 112 253 / 22%);
     }
   }
 
@@ -1070,7 +1070,7 @@ const exportDialogClose = () => {
     color: #fff !important;
     background: var(--el-color-primary);
     border-color: var(--el-color-primary);
-    box-shadow: 0 2px 8px rgb(9 52 139 / 25%);
+    box-shadow: 0 2px 8px rgb(72 112 253 / 25%);
   }
 }
 
