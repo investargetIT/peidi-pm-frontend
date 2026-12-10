@@ -1,31 +1,45 @@
 import { ref } from "vue";
 import { getUserPage } from "@/api/ui";
 
-/** 员工 dingId -> 姓名 缓存（全局只拉一次） */
+/** 员工 dingId -> 姓名 / 头像 缓存（全局只拉一次） */
 const nameMap = ref<Map<string, string>>(new Map());
+const avatarMap = ref<Map<string, string>>(new Map());
 let loaded = false;
 let loading: Promise<void> | null = null;
 
-/**
- * 获取（并缓存）员工姓名映射；组件里直接当作 Map 使用（template 会自动解包 ref）。
- */
-export const useUserNameMap = () => {
-  if (!loaded && !loading) {
-    loading = getUserPage({ pageNo: 1, pageSize: 10000 })
-      .then((res: any) => {
-        const m = new Map<string, string>();
-        (res?.data?.records || []).forEach((u: any) => {
-          if (u?.dingId) m.set(String(u.dingId), u.fullName || u.username || "");
-        });
-        nameMap.value = m;
-      })
-      .catch(() => {})
-      .finally(() => {
-        loaded = true;
-        loading = null;
+const ensure = () => {
+  if (loaded || loading) return;
+  loading = getUserPage({ pageNo: 1, pageSize: 10000 })
+    .then((res: any) => {
+      const nm = new Map<string, string>();
+      const am = new Map<string, string>();
+      (res?.data?.records || []).forEach((u: any) => {
+        if (u?.dingId) {
+          const k = String(u.dingId);
+          nm.set(k, u.fullName || u.username || "");
+          am.set(k, u.avatarUrl || "");
+        }
       });
-  }
+      nameMap.value = nm;
+      avatarMap.value = am;
+    })
+    .catch(() => {})
+    .finally(() => {
+      loaded = true;
+      loading = null;
+    });
+};
+
+/** 姓名映射（template 里自动解包为 Map） */
+export const useUserNameMap = () => {
+  ensure();
   return nameMap;
+};
+
+/** 头像映射 */
+export const useUserAvatarMap = () => {
+  ensure();
+  return avatarMap;
 };
 
 /**

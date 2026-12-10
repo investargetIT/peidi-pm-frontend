@@ -26,7 +26,7 @@ import WorkerDetailModal from "./workerDetailModal.vue";
 import PersonPicker from "./components/PersonPicker.vue";
 import { getUserPage } from "@/api/ui";
 import DefaultAvatar from "@/assets/user.jpg";
-import { useUserNameMap, leaderNamesFromWorkers } from "@/utils/userNameMap";
+import { useUserNameMap, useUserAvatarMap, leaderNamesFromWorkers } from "@/utils/userNameMap";
 import {
   CircleCheckFilled,
   Plus,
@@ -208,6 +208,12 @@ const isNew = actionType == "new";
 const isEdit = actionType == "edit"
 const isMy = actionType == 'my';
 const userNameMap = useUserNameMap();
+const avatarMap = useUserAvatarMap();
+// 人员头像：优先自身 avatar，否则按 dingId 从员工映射取，再退默认头像
+const personAvatar = (item: any) =>
+  item?.avatar ||
+  avatarMap.value.get(String(item?.emplId || item?.userId)) ||
+  DefaultAvatar;
 
 console.log("taskData", taskData);
 
@@ -1055,7 +1061,7 @@ watch(
       <el-form-item label="需求发起人" prop="contacters">
         <div class="person-field" :class="{ 'is-empty': !newTaskData.contacters.length }">
           <span v-for="(item, index) in newTaskData.contacters" :key="item.emplId || item.name" class="person-chip">
-            <el-avatar :size="22" :src="item.avatar || DefaultAvatar">{{ (item.name || '').slice(-2) }}</el-avatar>
+            <el-avatar :size="22" :src="personAvatar(item)">{{ (item.name || '').slice(-2) }}</el-avatar>
             <span class="person-chip-name">{{ item.name }}</span>
             <el-icon v-if="!isEdit" class="person-chip-close" @click="deleteHoster(index)"><Close /></el-icon>
           </span>
@@ -1072,7 +1078,7 @@ watch(
       <el-form-item label="承接人" prop="workers">
         <div class="person-field" :class="{ 'is-empty': !newTaskData.workers.length, 'is-disabled': isNew || isMy }">
           <span v-for="(item, index) in newTaskData.workers" :key="item.emplId || item.name" class="person-chip">
-            <el-avatar :size="22" :src="item.avatar || DefaultAvatar">{{ (item.name || '').slice(-2) }}</el-avatar>
+            <el-avatar :size="22" :src="personAvatar(item)">{{ (item.name || '').slice(-2) }}</el-avatar>
             <span class="person-chip-name">{{ item.name }}</span>
             <el-icon v-if="!isNew && !isMy" class="person-chip-close" @click="delteHelper(index)"><Close /></el-icon>
           </span>

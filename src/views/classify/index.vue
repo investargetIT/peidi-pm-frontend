@@ -722,13 +722,13 @@ const exportDialogClose = () => {
         </div>
       </el-form>
       </div>
-      <el-table :data="currentPage" style="
+      <el-table :data="currentPage" :fit="false" style="
           width: 100%;
           color: #000;
           border: 1px solid #eee;
           border-radius: 8px;
         " @sort-change="handleSortChange">
-        <el-table-column prop="workContent" label="工作内容">
+        <el-table-column prop="workContent" label="工作内容" min-width="140">
           <template #header="{ column }">
             <el-tooltip :content="column.label" placement="top" :show-after="150">
               <span class="th-title">{{ column.label }}</span>
@@ -738,7 +738,7 @@ const exportDialogClose = () => {
             <span>{{ (scope.row.workContent) }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="priorityName" label="优先级" width="88" align="center">
+        <el-table-column prop="priorityName" label="优先级" width="72" align="center">
           <template #header="{ column }">
             <el-tooltip :content="column.label" placement="top" :show-after="150">
               <span class="th-title">{{ column.label }}</span>
@@ -748,7 +748,7 @@ const exportDialogClose = () => {
             <Level :level="scope.row.priorityName" />
           </template>
         </el-table-column>
-        <el-table-column prop="title" label="任务主题">
+        <el-table-column prop="title" label="任务主题" min-width="240">
           <template #header="{ column }">
             <el-tooltip :content="column.label" placement="top" :show-after="150">
               <span class="th-title">{{ column.label }}</span>
@@ -791,7 +791,7 @@ const exportDialogClose = () => {
             <span v-else>-</span>
           </template>
         </el-table-column>
-        <el-table-column prop="predictDuration" label="预计工时（小时）" width="170" align="center" sortable="custom">
+        <el-table-column prop="predictDuration" label="预计工时" width="170" align="center" sortable="custom">
           <template #header="{ column }">
             <el-tooltip :content="column.label" placement="top" :show-after="150">
               <span class="th-title">{{ column.label }}</span>
@@ -808,7 +808,7 @@ const exportDialogClose = () => {
             </el-tooltip>
           </template>
         </el-table-column>
-        <el-table-column prop="statusName" label="任务状态">
+        <el-table-column prop="statusName" label="任务状态" min-width="100">
           <template #header="{ column }">
             <el-tooltip :content="column.label" placement="top" :show-after="150">
               <span class="th-title">{{ column.label }}</span>
@@ -818,7 +818,7 @@ const exportDialogClose = () => {
             <TaskStatus :statusName="scope.row.statusName" />
           </template>
         </el-table-column>
-        <el-table-column prop="closeDescriptionExt" label="关闭原因">
+        <el-table-column prop="closeDescriptionExt" label="关闭原因" min-width="140">
           <template #header="{ column }">
             <el-tooltip :content="column.label" placement="top" :show-after="150">
               <span class="th-title">{{ column.label }}</span>
@@ -836,7 +836,7 @@ const exportDialogClose = () => {
             <span v-else>-</span>
           </template>
         </el-table-column>
-        <el-table-column fixed="right" prop="endDate" label="快捷操作" width="180">
+        <el-table-column fixed="right" prop="endDate" label="快捷操作" width="160">
           <template #header="{ column }">
             <el-tooltip :content="column.label" placement="top" :show-after="150">
               <span class="th-title">{{ column.label }}</span>
@@ -1241,11 +1241,16 @@ const exportDialogClose = () => {
 /* 列名不换行、超长省略；inline-block 以免把排序箭头挤到下一行 */
 .th-title {
   display: inline-block;
-  max-width: calc(100% - 18px);
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   vertical-align: middle;
   white-space: nowrap;
+}
+
+/* 仅可排序列为排序箭头预留 18px，避免普通表头被白白扣宽 */
+:deep(.el-table th.is-sortable .th-title) {
+  max-width: calc(100% - 18px);
 }
 
 :deep(.el-table td.el-table__cell) {
