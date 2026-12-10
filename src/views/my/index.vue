@@ -43,6 +43,13 @@ import { useRoute } from 'vue-router'
 import CloseTask from "../classify/closeTask.vue";
 const route = useRoute()
 
+/** 预计工时展示：后端统一存小时（1 天 = 8 小时），可整除 8 时同时换算显示天数 */
+const formatDuration = v => {
+  const n = Number(v);
+  if (!n || n <= 0) return "-";
+  return n % 8 === 0 ? `${n} 小时（${n / 8} 天）` : `${n} 小时`;
+};
+
 ddAuthFun();
 
 const DINGTALK_CORP_ID = "dingfc722e531a4125b735c2f4657eb6378f";
@@ -424,13 +431,13 @@ const allLength = ref(0);
             </el-form-item>
           </el-col>
           <el-col :xs="12" :sm="8" :md="6">
-            <el-form-item label="主题">
-              <el-input v-model="form.topic" placeholder="主题/描述内容"></el-input>
+            <el-form-item label="任务主题">
+              <el-input v-model="form.topic" placeholder="任务主题"></el-input>
             </el-form-item>
           </el-col>
           <el-col :xs="12" :sm="8" :md="6">
-            <el-form-item label="描述内容">
-              <el-input v-model="form.description" placeholder="描述内容"></el-input>
+            <el-form-item label="任务描述">
+              <el-input v-model="form.description" placeholder="任务描述"></el-input>
             </el-form-item>
           </el-col>
         </el-row>
@@ -483,11 +490,9 @@ const allLength = ref(0);
               }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="predictDuration" label="预计工时">
+        <el-table-column prop="predictDuration" label="预计工时（小时）" width="170" align="center">
           <template #default="scope">
-            <span>{{
-              scope.row.predictDuration ? scope.row.predictDuration : "-"
-              }}</span>
+            <span class="duration-cell">{{ formatDuration(scope.row.predictDuration) }}</span>
           </template>
         </el-table-column>
         <el-table-column prop="expectEndDate" label="期望完成时间"></el-table-column>
@@ -603,8 +608,57 @@ const allLength = ref(0);
 }
 
 .pagination {
-  margin-top: 20px;
+  display: flex;
   justify-content: center;
+  padding-top: 18px;
+  margin-top: 8px;
+
+  :deep(.btn-prev),
+  :deep(.btn-next),
+  :deep(.el-pager li) {
+    min-width: 32px;
+    height: 32px;
+    margin: 0 4px;
+    line-height: 32px;
+    background: #f7f9fc;
+    border-radius: 8px;
+  }
+
+  :deep(.el-pager li) {
+    font-weight: 600;
+    color: #4b5563;
+    transition:
+      color 0.2s ease,
+      background-color 0.2s ease;
+
+    &:hover {
+      color: var(--el-color-primary);
+      background: var(--el-color-primary-light-9);
+    }
+
+    &.is-active {
+      color: #fff;
+      background: var(--el-color-primary);
+      box-shadow: 0 2px 8px rgb(9 52 139 / 22%);
+    }
+  }
+
+  :deep(.btn-prev),
+  :deep(.btn-next) {
+    transition:
+      color 0.2s ease,
+      background-color 0.2s ease;
+
+    &:hover {
+      color: var(--el-color-primary);
+      background: var(--el-color-primary-light-9);
+    }
+  }
+
+  :deep(.el-pagination__total),
+  :deep(.el-pagination__jump) {
+    color: #6b7280;
+  }
 }
 
 .box-card {
@@ -666,6 +720,10 @@ const allLength = ref(0);
 .filter-actions-left {
   display: flex;
   gap: 10px;
+}
+
+.duration-cell {
+  white-space: nowrap;
 }
 
 .filter-actions-left .el-button + .el-button {

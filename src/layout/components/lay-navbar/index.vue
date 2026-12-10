@@ -5,13 +5,16 @@ import LayNotice from "../lay-notice/index.vue";
 import LayNavMix from "../lay-sidebar/NavMix.vue";
 import LaySidebarFullScreen from "../lay-sidebar/components/SidebarFullScreen.vue";
 import LaySidebarTopCollapse from "../lay-sidebar/components/SidebarTopCollapse.vue";
-import { computed } from "vue";
+import { computed, reactive, ref } from "vue";
 import { useRoute } from "vue-router";
+import { ElMessage } from "element-plus";
 
-import LogoutCircleRLine from "@iconify-icons/ri/logout-circle-r-line";
+import LogoutBoxRLine from "@iconify-icons/ri/logout-box-r-line";
+import LockIcon from "@iconify-icons/ri/lock-password-line";
 import ArrowDownIcon from "@iconify-icons/ri/arrow-down-s-line";
 import Setting from "@iconify-icons/ri/settings-3-line";
 import { emitter } from "@/utils/mitt";
+import { updateUserPassword } from "@/api/user";
 
 const route = useRoute();
 const pageTitle = computed(() => (route.meta?.title as string) || "");
@@ -29,6 +32,71 @@ const {
 emitter.on("logout", () => {
   logout();
 });
+
+// #region 修改密码
+const showPasswordDialog = ref(false);
+const passwordFormRef = ref<any>();
+const passwordForm = reactive({
+  oldPassword: "",
+  newPassword: "",
+  confirmPassword: ""
+});
+const validateConfirmPassword = (_rule: any, value: any, callback: any) => {
+  if (value !== passwordForm.newPassword) {
+    callback(new Error("两次输入密码不一致"));
+  } else {
+    callback();
+  }
+};
+const passwordRules: any = reactive({
+  oldPassword: [
+    { required: true, message: "请输入旧密码", trigger: "blur" }
+  ],
+  newPassword: [
+    { required: true, message: "请输入新密码", trigger: "blur" }
+  ],
+  confirmPassword: [
+    { required: true, message: "请确认新密码", trigger: "blur" },
+    { required: true, validator: validateConfirmPassword, trigger: "blur" }
+  ]
+});
+const changePassword = () => {
+  showPasswordDialog.value = true;
+};
+const getIdentifier = () => {
+  try {
+    const info = JSON.parse(localStorage.getItem("user-check-info") || "{}");
+    return info?.id;
+  } catch {
+    return undefined;
+  }
+};
+const handlePasswordUpdate = () => {
+  passwordFormRef.value?.validate((valid: boolean) => {
+    if (!valid) return;
+    const identifier = getIdentifier();
+    if (!identifier) {
+      ElMessage.error("未获取到当前用户信息，请重新登录");
+      return;
+    }
+    updateUserPassword({
+      identifier,
+      oldPassword: passwordForm.oldPassword,
+      newPassword: passwordForm.newPassword
+    })
+      .then((res: any) => {
+        if (res?.code === 200) {
+          ElMessage.success("修改密码成功");
+          passwordFormRef.value?.resetFields();
+          showPasswordDialog.value = false;
+        } else {
+          ElMessage.error("修改密码失败：" + (res?.msg || "请稍后重试"));
+        }
+      })
+      .catch(() => ElMessage.error("修改密码失败，请稍后重试"));
+  });
+};
+// #endregion
 </script>
 
 <template>
@@ -67,9 +135,13 @@ emitter.on("logout", () => {
         </span>
         <template #dropdown>
           <el-dropdown-menu class="logout">
-            <el-dropdown-item @click="logout">
+            <el-dropdown-item @click="changePassword">
+              <IconifyIconOffline :icon="LockIcon" style="margin: 5px" />
+              修改密码
+            </el-dropdown-item>
+            <el-dropdown-item divided @click="logout">
               <IconifyIconOffline
-                :icon="LogoutCircleRLine"
+                :icon="LogoutBoxRLine"
                 style="margin: 5px"
               />
               退出系统
@@ -85,6 +157,50 @@ emitter.on("logout", () => {
         <IconifyIconOffline :icon="Setting" />
       </span> -->
     </div>
+
+    <el-dialog
+      v-model="showPasswordDialog"
+      width="440px"
+      :close-on-click-modal="false"
+      @closed="passwordFormRef?.resetFields()"
+    >
+      <template #header>
+        <div class="pwd-header">
+          <span class="pwd-header-icon"><IconifyIconOffline :icon="LockIcon" /></span>
+          <span class="pwd-header-title">修改密码</span>
+        </div>
+      </template>
+      <div class="pwd-tip">为保证账号安全，请设置新的登录密码；修改成功后请牢记。</div>
+      <el-form
+        ref="passwordFormRef"
+        :model="passwordForm"
+        :rules="passwordRules"
+        label-position="top"
+        class="pwd-form"
+      >
+        <el-form-item label="旧密码" prop="oldPassword">
+          <el-input v-model="passwordForm.oldPassword" type="password" show-password placeholder="请输入当前密码">
+            <template #prefix><IconifyIconOffline :icon="LockIcon" /></template>
+          </el-input>
+        </el-form-item>
+        <el-form-item label="新密码" prop="newPassword">
+          <el-input v-model="passwordForm.newPassword" type="password" show-password placeholder="请输入新密码">
+            <template #prefix><IconifyIconOffline :icon="LockIcon" /></template>
+          </el-input>
+        </el-form-item>
+        <el-form-item label="确认密码" prop="confirmPassword">
+          <el-input v-model="passwordForm.confirmPassword" type="password" show-password placeholder="请再次输入新密码">
+            <template #prefix><IconifyIconOffline :icon="LockIcon" /></template>
+          </el-input>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <div class="pwd-footer">
+          <el-button @click="showPasswordDialog = false">取消</el-button>
+          <el-button type="primary" @click="handlePasswordUpdate">确认修改</el-button>
+        </div>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -196,5 +312,65 @@ emitter.on("logout", () => {
     flex-wrap: wrap;
     min-width: 100%;
   }
+}
+
+/* ===== 修改密码弹窗 ===== */
+.pwd-header {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 16px;
+  font-weight: 700;
+  color: #1f2329;
+
+  .pwd-header-icon {
+    display: inline-flex;
+    color: var(--el-color-primary);
+
+    svg {
+      width: 18px;
+      height: 18px;
+    }
+  }
+}
+
+.pwd-tip {
+  padding: 8px 12px;
+  margin-bottom: 14px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #8a919f;
+  background: #f7f9fc;
+  border-radius: 8px;
+}
+
+.pwd-form {
+  :deep(.el-form-item) {
+    margin-bottom: 16px;
+  }
+
+  :deep(.el-form-item__label) {
+    font-weight: 600;
+    color: #1f2329;
+  }
+
+  :deep(.el-input__wrapper) {
+    border-radius: 8px;
+  }
+
+  :deep(.el-input__prefix) svg {
+    width: 15px;
+    height: 15px;
+  }
+}
+
+.pwd-footer {
+  display: flex;
+  gap: 12px;
+  justify-content: flex-end;
+}
+
+.pwd-footer .el-button + .el-button {
+  margin-left: 0;
 }
 </style>

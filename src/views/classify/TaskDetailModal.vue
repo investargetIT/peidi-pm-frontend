@@ -1,16 +1,19 @@
 <template>
-  <el-dialog v-model="jjj" class="relative" :before-close="close" title="任务详情" width="1000px">
+  <el-dialog v-model="jjj" class="relative task-detail-dialog" :before-close="close" width="1000px">
+    <template #header>
+      <div class="detail-dialog-header">
+        <span class="detail-dialog-title">任务详情</span>
+        <el-select v-if="taskData.statusId" class="detail-status"
+          v-model="taskData.statusId" :disabled="!isSuperAdminUser && !canUpdateTaskStatus(taskData)" placeholder="任务状态">
+          <el-option v-for="item in taskStatus" :disabled="!isSuperAdminUser && canChangeStatus(item)" :label="item.value"
+            :value="item.id"></el-option>
+        </el-select>
+      </div>
+    </template>
     <div v-loading="loading" element-loading-text="上传中。。。">
-      <el-select v-if="taskData.statusId" @change="updateTaskInfo" class="!absolute right-6 top-14 !w-[150px]"
-        v-model="taskData.statusId" :disabled="!isSuperAdminUser && !canUpdateTaskStatus(taskData)" placeholder="任务状态">
-        <el-option v-for="item in taskStatus" :disabled="!isSuperAdminUser && canChangeStatus(item)" :label="item.value"
-          :value="item.id"></el-option>
-      </el-select>
       <div class="task-detail-header">
         <Level :level="taskData.priorityName" />
-        <span style="font-size: 20px; font-weight: 600">{{
-          taskData.title
-          }}</span>
+        <span class="task-title">{{ taskData.title }}</span>
       </div>
       <div class="task-detail-header">
         <span class="task-created-updated">
@@ -54,16 +57,17 @@
         <el-row :gutter="20">
           <el-col :span="12">
             <el-form-item label="预估工时">
-              <el-input class=" !w-12 !text-center" @blur="updatePredictDuration"
+              <el-input class=" !w-12 !text-center"
                 v-if="taskData.predictDuration !== null" type="number" v-model="taskData.predictDuration"
                 :disabled="!canExamineTask(taskData) && !isSuperAdminUser"></el-input>
+              <span class="duration-unit" v-if="taskData.predictDuration !== null">小时</span>
               <span v-if="taskData.predictDuration === null">无</span>
             </el-form-item>
           </el-col>
 
           <el-col :span="12">
             <el-form-item label="交付时间">
-              <el-date-picker @change="updateEndTime" v-if="taskData.endTime !== null" class="!w-[200px] !text-center"
+              <el-date-picker v-if="taskData.endTime !== null" class="!w-[200px] !text-center"
                 :disabled-date="disabledDate"
                 :disabled="!canExamineTask(taskData) && !updateExpectData(taskData) && !isSuperAdminUser"
                 format="YYYY/MM/DD" value-format="YYYY-MM-DD" v-model="taskData.endTime" type="date"
@@ -92,7 +96,12 @@
       </el-form>
       <el-tabs v-if="taskData.contacters" v-model="activeTab">
         <el-tab-pane label="工作记录" name="workRecord">
-          <p class="title">工作记录</p>
+          <div class="panel-header">
+            <el-button @click="
+              showWorkRecord = true;
+            openType = 'new';
+            " :disabled="!isSuperAdminUser && !canAddTaskRecord(taskData)" type="primary">新增工作记录</el-button>
+          </div>
           <el-table height="250" :data="workRecords" style="width: 100%">
             <el-table-column prop="content" label="工作内容"></el-table-column>
             <el-table-column prop="timeRange" label="工作时间范围"></el-table-column>
@@ -100,7 +109,7 @@
             <el-table-column prop="createdAt" label="记录时间"></el-table-column>
             <el-table-column width="180px" label="操作" class="flex">
               <template class="flex" #default="scope">
-                <div class="flex">
+                <div class="flex op-btns">
                   <el-button @click="editRecordDetail(scope.row)"
                     :disabled="!isSuperAdminUser && !canUpdateTaskRecord(taskData)" size="small"
                     type="default">修改</el-button>
@@ -114,15 +123,8 @@
               </template>
             </el-table-column>
           </el-table>
-          <div class="task-record-button">
-            <el-button @click="
-              showWorkRecord = true;
-            openType = 'new';
-            " :disabled="!isSuperAdminUser && !canAddTaskRecord(taskData)" type="default">新增工作记录</el-button>
-          </div>
         </el-tab-pane>
         <el-tab-pane label="文件附件" name="fileAttachment">
-          <p class="title">文件附件</p>
           <!-- <el-upload
           v-model:file-list="taskData.attachments"
           class="upload-demo123"
@@ -156,12 +158,13 @@
               chaohuiDownload(val.realFileName || val?.row?.name || val.name);
             }
               " list-type="text">
-            <el-button :disabled="!isSuperAdminUser && taskData.statusName == '已完成'">选择文件</el-button>
+            <div class="upload-trigger">
+              <el-button class="upload-btn" :disabled="!isSuperAdminUser && taskData.statusName == '已完成'">选择文件</el-button>
+            </div>
           </el-upload>
         </el-tab-pane>
         <el-tab-pane label="关联链接" name="relatedLink">
-          <div class="flex justify-between align-middle">
-            <p class="title">关联链接</p>
+          <div class="panel-header">
             <el-button @click="newLinkModal = true" type="primary">新增链接</el-button>
           </div>
 
@@ -175,6 +178,19 @@
         </el-tab-pane>
       </el-tabs>
     </div>
+    <template #footer>
+      <div class="detail-footer">
+        <el-button @click="close">关闭</el-button>
+        <el-button
+          v-if="canExamineTask(taskData) || isSuperAdminUser || updateExpectData(taskData)"
+          type="primary"
+          :loading="saving"
+          @click="saveTask"
+        >
+          保存修改
+        </el-button>
+      </div>
+    </template>
   </el-dialog>
   <el-dialog v-model="showWorkRecord" width="500px" :title="openType == 'new' ? '新增工作记录' : '编辑工作记录'">
     <el-form :rules="taskRules" ref="formRef" :model="workRecordData" label-width="auto" style="max-width: 600px">
@@ -543,6 +559,19 @@ const taskForm = ref({
   estimatedHours: 10
 });
 
+const saving = ref(false);
+const saveTask = () => {
+  if (
+    taskData.value.predictDuration !== null &&
+    (!taskData.value.predictDuration || taskData.value.predictDuration <= 0)
+  ) {
+    message("预估工时不能为空或小于等于0", { type: "warning" });
+    return;
+  }
+  saving.value = true;
+  updateTaskInfo();
+};
+
 const updateTaskInfo = val => {
   if (val == "newlink") {
     taskData.value.links.push(newLink.value);
@@ -588,6 +617,8 @@ const updateTaskInfo = val => {
         taskData.value.links.pop();
       }
     }
+  }).finally(() => {
+    saving.value = false;
   });
 };
 
@@ -706,6 +737,160 @@ const workerDetailModalRefresh = (data) => {
 }
 </script>
 <style scoped>
+/* ===== 弹窗头部 ===== */
+.detail-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  .detail-dialog-title {
+    font-size: 18px;
+    font-weight: 700;
+    color: #1f2329;
+  }
+
+  .detail-status {
+    width: 160px;
+  }
+}
+
+/* ===== 标题与元信息 ===== */
+.task-detail-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 6px;
+
+  .task-title {
+    font-size: 20px;
+    font-weight: 700;
+    color: #1f2329;
+  }
+}
+
+.task-created-updated {
+  font-size: 12px;
+  color: #9aa0a6;
+}
+
+.duration-unit {
+  margin-left: 6px;
+  font-size: 12px;
+  color: #9aa0a6;
+}
+
+:deep(.el-form-item) {
+  margin-bottom: 14px;
+}
+
+:deep(.el-form-item__label) {
+  font-weight: 500;
+  color: #6b7280;
+}
+
+/* ===== 详情内 Tab 胶囊化 ===== */
+:deep(.el-tabs__header) {
+  margin-bottom: 16px;
+}
+
+:deep(.el-tabs__nav-wrap::after) {
+  display: none;
+}
+
+:deep(.el-tabs__active-bar) {
+  display: none;
+}
+
+:deep(.el-tabs__item) {
+  height: 34px;
+  margin-right: 8px;
+  padding: 0 16px !important;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 34px;
+  color: #6b7280;
+  border-radius: 8px;
+  transition:
+    color 0.2s ease,
+    background-color 0.2s ease;
+
+  &:hover {
+    color: var(--el-color-primary);
+    background: var(--el-color-primary-light-9);
+  }
+
+  &.is-active {
+    color: #fff !important;
+    background: var(--el-color-primary);
+  }
+}
+
+/* ===== 工作记录表格 ===== */
+:deep(.el-table) {
+  --el-table-header-bg-color: #f7f9fc;
+  --el-table-header-text-color: #1f2329;
+  --el-table-row-hover-bg-color: var(--el-color-primary-light-9);
+
+  border-radius: 10px;
+}
+
+:deep(.el-table th.el-table__cell) {
+  font-weight: 600;
+  background: #f7f9fc;
+}
+
+.op-btns {
+  gap: 8px;
+  align-items: center;
+}
+
+.op-btns .el-button + .el-button {
+  margin-left: 0;
+}
+
+.task-record-button {
+  margin-top: 12px;
+  text-align: right;
+}
+
+/* ===== Tab 顶部操作区（三个 Tab 统一位置） ===== */
+.panel-header {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 10px;
+}
+
+.upload-trigger {
+  display: flex;
+  justify-content: flex-end;
+  width: 100%;
+}
+
+/* ===== 底部按钮 ===== */
+.detail-footer {
+  display: flex;
+  gap: 12px;
+  justify-content: flex-end;
+}
+
+.detail-footer .el-button + .el-button {
+  margin-left: 0;
+}
+
+/* ===== 附件上传按钮 ===== */
+.upload-btn {
+  color: var(--el-color-primary);
+  border: 1px dashed var(--el-color-primary-light-5);
+  border-radius: 8px;
+
+  &:hover {
+    color: var(--el-color-primary);
+    background: var(--el-color-primary-light-9);
+    border-color: var(--el-color-primary);
+  }
+}
+
 .helpers {
   display: flex;
   flex-wrap: wrap;
@@ -770,9 +955,7 @@ const workerDetailModalRefresh = (data) => {
 }
 
 .upload-demo123 {
-  .el-upload {
-    transform: translate(880px, -26px);
-  }
+  width: 100%;
 }
 .helpers {
   display: flex;

@@ -7,16 +7,44 @@ import { useFullscreen } from "@vueuse/core";
 import type { routeMetaType } from "../types";
 import { useRouter, useRoute } from "vue-router";
 import { router, remainingPaths } from "@/router";
-import { computed, type CSSProperties } from "vue";
+import { computed, ref, type CSSProperties } from "vue";
 import { useAppStoreHook } from "@/store/modules/app";
 import { useUserStoreHook } from "@/store/modules/user";
 import { useGlobal, isAllEmpty } from "@pureadmin/utils";
 import { usePermissionStoreHook } from "@/store/modules/permission";
+import { getUserPage } from "@/api/ui";
 import ExitFullscreen from "@iconify-icons/ri/fullscreen-exit-fill";
 import Fullscreen from "@iconify-icons/ri/fullscreen-fill";
 
 const errorInfo =
   "The current routing configuration is incorrect, please check the configuration";
+
+// 当前登录人的钉钉头像（按 dingId 从员工接口获取，取不到再回退默认头像）
+const remoteAvatarUrl = ref("");
+let avatarTriedFor = "";
+function loadDingAvatar() {
+  try {
+    const dd = JSON.parse(localStorage.getItem("ddUserInfo") || "{}");
+    const check = JSON.parse(localStorage.getItem("user-check-info") || "{}");
+    const dingId = dd?.userid || dd?.dingId || check?.dingId;
+    if (!dingId || avatarTriedFor === dingId) return;
+    avatarTriedFor = dingId;
+    getUserPage({
+      pageNo: 1,
+      pageSize: 1,
+      searchStr: JSON.stringify([
+        { searchName: "dingId", searchType: "equals", searchValue: dingId }
+      ])
+    })
+      .then((res: any) => {
+        const url = res?.data?.records?.[0]?.avatarUrl;
+        if (url) remoteAvatarUrl.value = url;
+      })
+      .catch(() => {});
+  } catch {
+    /* ignore */
+  }
+}
 
 export function useNav() {
   const route = useRoute();
@@ -26,6 +54,9 @@ export function useNav() {
   const { wholeMenus } = storeToRefs(usePermissionStoreHook());
   /** 平台`layout`中所有`el-tooltip`的`effect`配置，默认`light` */
   const tooltipEffect = getConfig()?.TooltipEffect ?? "light";
+
+  // 加载当前登录人的钉钉头像（同一用户仅请求一次）
+  loadDingAvatar();
 
   const getDivStyle = computed((): CSSProperties => {
     return {
@@ -37,11 +68,17 @@ export function useNav() {
     };
   });
 
-  /** 头像（如果头像为空则使用 src/assets/user.jpg ） */
+  /** 头像：优先登录接口 avatar → 钉钉头像(ddUserInfo.avatar) → 接口拉取 → 默认头像 */
   const userAvatar = computed(() => {
-    return isAllEmpty(useUserStoreHook()?.avatar)
-      ? Avatar
-      : useUserStoreHook()?.avatar;
+    const storeAvatar = useUserStoreHook()?.avatar;
+    if (!isAllEmpty(storeAvatar)) return storeAvatar;
+    try {
+      const dd = JSON.parse(localStorage.getItem("ddUserInfo") || "{}");
+      if (dd?.avatar) return dd.avatar;
+    } catch {
+      /* ignore */
+    }
+    return remoteAvatarUrl.value || Avatar;
   });
 
   /** 昵称（昵称/用户名为空时，从本地登录信息兜底） */

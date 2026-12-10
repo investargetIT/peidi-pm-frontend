@@ -9,7 +9,7 @@ import {
 } from "@/api/user";
 import { ddAuthFun } from "../../utils/ddApi";
 import Cookies from "js-cookie";
-import { ref, watch, h } from "vue";
+import { ref, watch, h, computed } from "vue";
 import * as dd from "dingtalk-jsapi";
 import { initDingH5RemoteDebug } from "dingtalk-h5-remote-debug";
 import AddTask from "./addTask.vue";
@@ -36,9 +36,18 @@ import { useRouter, useRoute } from "vue-router";
 import CardDetail from "./cardDetail.vue";
 import CloseTask from "./closeTask.vue";
 import WorkerDetailModal from "./workerDetailModal.vue";
+import PersonPicker from "./components/PersonPicker.vue";
+import FileExcel from "@iconify-icons/ri/file-excel-2-line";
 import ExportTaskDialog from "./ExportTaskDialog.vue";
 
 const route = useRoute()
+
+/** 预计工时展示：后端统一存小时（1 天 = 8 小时），可整除 8 时同时换算显示天数 */
+const formatDuration = v => {
+  const n = Number(v);
+  if (!n || n <= 0) return "-";
+  return n % 8 === 0 ? `${n} 小时（${n / 8} 天）` : `${n} 小时`;
+};
 ddAuthFun();
 // 判断carddetail是否展示
 const isShowCardDetail = ref(false);
@@ -117,7 +126,12 @@ const isSuperAdminUser = ref(false);
          });
          console.log('workTypeEnum.value', workTypeEnum.value);
 
-         activeTab.value = workTypeEnum.value[0]?.id
+         // 优先恢复上次选中的 Tab（刷新后保持不变），否则默认第一个
+         const savedActiveTab = localStorage.getItem("peidi-task-activeTab");
+         const savedItem = workTypeEnum.value.find(
+           item => String(item.id) === String(savedActiveTab)
+         );
+         activeTab.value = savedItem ? savedItem.id : workTypeEnum.value[0]?.id
          getCurrentPage();
        }
      })
@@ -276,6 +290,15 @@ const clearNewCateData = () => {
   newCateData.value.code = "";
 };
 const choosePerson = type => {
+  // 非钉钉环境无法呼起钉钉通讯录，改为组织树选择器
+  if (!isDingTalk) {
+    if (type === "contacter") {
+      openRequesterPicker();
+    } else {
+      workerDetailModalRef.value?.handleShow();
+    }
+    return;
+  }
   let data_this =
     type == "contacter" ? form.value.requester : form.value.assignee;
   // let test = [{ "avatar": "", "name": "台江鹏", "emplId": "474805081221550528" }];
@@ -379,7 +402,11 @@ const rules = ref({
 const activeTab = ref('');
 
 // 监听activeTab的变化，如果activeTab变化，就重新获取是否有待分配的任务
-watch(activeTab, () => {
+watch(activeTab, val => {
+  // 记住当前 Tab，刷新后仍停留在该 Tab
+  if (val !== undefined && val !== null && val !== "") {
+    localStorage.setItem("peidi-task-activeTab", String(val));
+  }
   getTaskUnassignedFun();
 });
 const form = ref({
@@ -393,14 +420,31 @@ const form = ref({
   description: ""
 });
 
-watch(
-  [currentPageNum, pageSize, activeTab, form, sortStr],
-  () => {
-    console.log("currentPageNum", currentPageNum.value);
-    getCurrentPage();
-  },
-  { deep: true }
+// #region 非钉钉环境：需求发起人组织树选择
+const isDingTalk = navigator.userAgent.includes("DingTalk");
+const requesterPickerVisible = ref(false);
+const requesterPickerSelected = computed(() =>
+  (form.value.requester || []).map((it: any) => ({
+    name: it.name || it.userName,
+    emplId: it.emplId || it.userId
+  }))
 );
+const openRequesterPicker = () => {
+  requesterPickerVisible.value = true;
+};
+const onRequesterConfirm = (users: any[]) => {
+  form.value.requester = users.map(u => ({
+    name: u.name,
+    emplId: u.emplId,
+    avatar: u.avatar || ""
+  }));
+};
+// #endregion
+
+// 仅分页/每页条数/Tab 变化自动请求；搜索条件变化不再自动请求，需点击「搜索」
+watch([currentPageNum, pageSize, activeTab], () => {
+  getCurrentPage();
+});
 const tableData = ref([
   {
     id: "T1485",
@@ -460,8 +504,11 @@ const clear = () => {
     requester: [],
     assignee: "",
     range: "",
-    topic: ""
+    topic: "",
+    description: ""
   };
+  // 清空是显式操作，整理条件后重新查询
+  getCurrentPage();
 };
 
 let actionType = "new";
@@ -554,9 +601,14 @@ const exportDialogClose = () => {
       <el-form :model="form" label-position="top" class="filter-form">
         <el-row :gutter="16">
           <el-col :xs="12" :sm="8" :md="6">
-            <el-form-item label="任务状态">
-              <el-select v-model="form.status" placeholder="任务状态">
-                <el-option v-for="item in taskStatus" :label="item.value" :value="item.id"></el-option>
+            <el-form-item label="任务主题">
+              <el-input v-model="form.topic" placeholder="任务主题"></el-input>
+            </el-form-item>
+          </el-col>
+          <el-col :xs="12" :sm="8" :md="6">
+            <el-form-item label="任务类型">
+              <el-select v-model="form.workType" placeholder="任务类型">
+                <el-option v-for="item in taskTypeEnum" :label="item.value?.split('&')[0]" :value="item.id"></el-option>
               </el-select>
             </el-form-item>
           </el-col>
@@ -568,22 +620,17 @@ const exportDialogClose = () => {
             </el-form-item>
           </el-col>
           <el-col :xs="12" :sm="8" :md="6">
-            <el-form-item label="任务类型">
-              <el-select v-model="form.workType" placeholder="任务类型">
-                <el-option v-for="item in taskTypeEnum" :label="item.value?.split('&')[0]" :value="item.id"></el-option>
+            <el-form-item label="任务状态">
+              <el-select v-model="form.status" placeholder="任务状态">
+                <el-option v-for="item in taskStatus" :label="item.value" :value="item.id"></el-option>
               </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :xs="12" :sm="8" :md="6">
-            <el-form-item label="主题">
-              <el-input v-model="form.topic" placeholder="主题"></el-input>
             </el-form-item>
           </el-col>
           <el-col :xs="24" :sm="12" :md="6">
             <el-form-item label="需求发起人">
               <div class="filter-person">
-                <el-tag v-for="tag in form.requester" :key="tag" :disable-transitions="false">
-                  {{ tag.name }}
+                <el-tag v-for="tag in form.requester" :key="tag.emplId || tag.name || tag.userId" :disable-transitions="false">
+                  {{ tag.name || tag.userName }}
                 </el-tag>
                 <el-button class="button-new-tag" size="small" @click="choosePerson('contacter')">
                   + 需求发起人
@@ -594,8 +641,8 @@ const exportDialogClose = () => {
           <el-col :xs="24" :sm="12" :md="6">
             <el-form-item label="承接人">
               <div class="filter-person">
-                <el-tag v-for="tag in form.assignee" :key="tag" :disable-transitions="false">
-                  {{ tag.name }}
+                <el-tag v-for="tag in form.assignee" :key="tag.emplId || tag.name || tag.userId" :disable-transitions="false">
+                  {{ tag.name || tag.userName }}
                 </el-tag>
                 <el-button class="button-new-tag" size="small" @click="workerDetailModalRef && workerDetailModalRef.handleShow()">
                   + 承接人
@@ -604,17 +651,25 @@ const exportDialogClose = () => {
             </el-form-item>
           </el-col>
           <el-col :xs="24" :sm="24" :md="12">
-            <el-form-item label="描述内容">
-              <el-input v-model="form.description" placeholder="描述内容"></el-input>
+            <el-form-item label="任务描述">
+              <el-input v-model="form.description" placeholder="任务描述"></el-input>
             </el-form-item>
           </el-col>
         </el-row>
         <div class="filter-actions">
-          <div class="filter-actions-left">
+          <el-tooltip
+            content="按当前筛选条件导出任务明细（含工作记录、附件、链接等）为 Excel 文件"
+            placement="top"
+          >
+            <el-button color="#217346" @click="exportDialogShow = true">
+              <span class="export-btn-icon"><IconifyIconOffline :icon="FileExcel" /></span>
+              <span>导出 Excel</span>
+            </el-button>
+          </el-tooltip>
+          <div class="filter-actions-right">
             <el-button type="primary" icon="search" @click="getCurrentPage">搜索</el-button>
             <el-button icon="refresh" @click="clear">清空</el-button>
           </div>
-          <el-button type="primary" icon="download" @click="exportDialogShow = true">导出</el-button>
         </div>
       </el-form>
       </div>
@@ -629,7 +684,7 @@ const exportDialogClose = () => {
             <span>{{ (scope.row.workContent) }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="priorityName" label="优先级">
+        <el-table-column prop="priorityName" label="优先级" width="88" align="center">
           <template #default="scope">
             <Level :level="scope.row.priorityName" />
           </template>
@@ -648,18 +703,23 @@ const exportDialogClose = () => {
               }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="workers" label="承接人">
+        <el-table-column prop="workers" label="承接人" min-width="160">
           <template #default="scope">
-            <span>{{
-              scope.row.workers?.length ? getAllName(scope.row.workers) : "-"
-              }}</span>
+            <div v-if="scope.row.workers?.length" class="worker-cell">
+              <span
+                v-for="(w, i) in scope.row.workers"
+                :key="w.userId || w.userName || i"
+                class="worker-chip"
+              >
+                {{ w.userName || w.name }}
+              </span>
+            </div>
+            <span v-else>-</span>
           </template>
         </el-table-column>
-        <el-table-column prop="predictDuration" label="预计工时" sortable="custom">
+        <el-table-column prop="predictDuration" label="预计工时（小时）" width="170" align="center" sortable="custom">
           <template #default="scope">
-            <span>{{
-              scope.row.predictDuration ? scope.row.predictDuration : "-"
-              }}</span>
+            <span class="duration-cell">{{ formatDuration(scope.row.predictDuration) }}</span>
           </template>
         </el-table-column>
         <el-table-column prop="expectEndDate" label="期望完成时间" sortable="custom"></el-table-column>
@@ -681,7 +741,7 @@ const exportDialogClose = () => {
             <span v-else>-</span>
           </template>
         </el-table-column>
-        <el-table-column fixed="right" prop="endDate" label="操作">
+        <el-table-column fixed="right" prop="endDate" label="快捷操作">
           <template #default="scope">
             <div class="flex op-btns">
               <el-button size="small"
@@ -731,6 +791,12 @@ const exportDialogClose = () => {
     <CloseTask v-if="closeModalShow" v-model:closeModalShow="closeModalShow" :closeData="closeData"
       @refresh="getCurrentPage" />
     <WorkerDetailModal :workersData="form.assignee" @refresh="workerDetailModalRefresh" ref="workerDetailModalRef" />
+    <PersonPicker
+      v-model="requesterPickerVisible"
+      title="选择需求发起人"
+      :selected="requesterPickerSelected"
+      @confirm="onRequesterConfirm"
+    />
     <ExportTaskDialog v-if="exportDialogShow" @close="exportDialogClose" />
   </div>
 </template>
@@ -789,8 +855,57 @@ const exportDialogClose = () => {
 }
 
 .pagination {
-  margin-top: 20px;
+  display: flex;
   justify-content: center;
+  padding-top: 18px;
+  margin-top: 8px;
+
+  :deep(.btn-prev),
+  :deep(.btn-next),
+  :deep(.el-pager li) {
+    min-width: 32px;
+    height: 32px;
+    margin: 0 4px;
+    line-height: 32px;
+    background: #f7f9fc;
+    border-radius: 8px;
+  }
+
+  :deep(.el-pager li) {
+    font-weight: 600;
+    color: #4b5563;
+    transition:
+      color 0.2s ease,
+      background-color 0.2s ease;
+
+    &:hover {
+      color: var(--el-color-primary);
+      background: var(--el-color-primary-light-9);
+    }
+
+    &.is-active {
+      color: #fff;
+      background: var(--el-color-primary);
+      box-shadow: 0 2px 8px rgb(9 52 139 / 22%);
+    }
+  }
+
+  :deep(.btn-prev),
+  :deep(.btn-next) {
+    transition:
+      color 0.2s ease,
+      background-color 0.2s ease;
+
+    &:hover {
+      color: var(--el-color-primary);
+      background: var(--el-color-primary-light-9);
+    }
+  }
+
+  :deep(.el-pagination__total),
+  :deep(.el-pagination__jump) {
+    color: #6b7280;
+  }
 }
 
 .box-card {
@@ -818,32 +933,89 @@ const exportDialogClose = () => {
   }
 }
 
-/* ===== 顶部 Tab 美化 ===== */
+/* ===== 顶部 Tab 美化（胶囊式） ===== */
 :deep(.el-tabs__header) {
-  margin-bottom: 16px;
+  --el-tabs-header-height: 34px;
+  margin-bottom: 18px;
 }
 
 :deep(.el-tabs__nav-wrap::after) {
-  height: 1px;
-  background: var(--pure-border-color);
-}
-
-:deep(.el-tabs__item) {
-  height: 42px;
-  padding: 0 16px;
-  font-size: 14px;
-  font-weight: 600;
-  color: #6b7280;
-
-  &:hover,
-  &.is-active {
-    color: var(--el-color-primary);
-  }
+  display: none;
 }
 
 :deep(.el-tabs__active-bar) {
-  height: 3px;
-  border-radius: 2px;
+  display: none;
+}
+
+:deep(.el-tabs__item) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  margin-right: 8px;
+  padding: 0 16px !important;
+  font-size: 14px;
+  font-weight: 600;
+  color: #6b7280;
+  text-align: center;
+  background: #f7f9fc;
+  border: 1px solid var(--pure-border-color);
+  border-radius: 8px;
+  transition:
+    color 0.2s ease,
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+
+  &:hover {
+    color: var(--el-color-primary) !important;
+    background: var(--el-color-primary-light-9);
+    border-color: var(--el-color-primary-light-5);
+  }
+
+  &.is-active {
+    color: #fff !important;
+    background: var(--el-color-primary);
+    border-color: var(--el-color-primary);
+    box-shadow: 0 2px 8px rgb(9 52 139 / 25%);
+  }
+}
+
+/* Tab 左右箭头：本页内覆盖全局的放大/偏移，保证与文字同一行 */
+:deep(.el-tabs__nav-prev),
+:deep(.el-tabs__nav-next) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px !important;
+  height: 34px;
+  font-size: 20px;
+  line-height: 34px;
+  color: #909399;
+  background: #fff;
+  border-radius: 6px;
+  transform: none !important;
+  transition:
+    color 0.2s ease,
+    background-color 0.2s ease;
+}
+
+:deep(.el-tabs__nav-prev) svg,
+:deep(.el-tabs__nav-next) svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* 可滚动时给箭头让位，避免第一个/最后一个 Tab 被箭头压住 */
+:deep(.el-tabs__nav-wrap.is-scrollable) {
+  padding-right: 32px;
+  padding-left: 32px;
+}
+
+:deep(.el-tabs__nav-prev:hover),
+:deep(.el-tabs__nav-next:hover) {
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
 }
 
 /* ===== 中间搜索区：独立卡片分块 ===== */
@@ -888,18 +1060,55 @@ const exportDialogClose = () => {
   padding-top: 4px;
 }
 
-.filter-actions-left {
+.filter-actions-right {
   display: flex;
   gap: 10px;
 }
 
-.filter-actions-left .el-button + .el-button {
+.filter-actions-right .el-button + .el-button {
   margin-left: 0;
 }
 
+.export-btn-icon {
+  display: inline-flex;
+  margin-right: 6px;
+
+  svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+
 .op-btns {
+  display: flex;
   gap: 8px;
   align-items: center;
+  justify-content: flex-end;
+  width: 100%;
+}
+
+.duration-cell {
+  white-space: nowrap;
+}
+
+/* 承接人列：头像 chip */
+.worker-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.worker-chip {
+  display: inline-block;
+  max-width: 160px;
+  padding: 2px 10px;
+  overflow: hidden;
+  font-size: 12px;
+  color: #1f2329;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--el-color-primary-light-9);
+  border-radius: 999px;
 }
 
 /* ===== 表格统一美化 ===== */

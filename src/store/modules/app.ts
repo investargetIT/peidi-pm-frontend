@@ -10,25 +10,28 @@ import {
 
 export const useAppStore = defineStore({
   id: "pure-app",
-  state: (): appType => ({
-    sidebar: {
-      opened:
-      false,
-      withoutAnimation: false,
-      isClickCollapse: false
-    },
-    // 这里的layout用于监听容器拖拉后恢复对应的导航模式
-    layout:
-      storageLocal().getItem<StorageConfigs>(
-        `${responsiveStorageNameSpace()}layout`
-      )?.layout ?? getConfig().Layout,
-    device: deviceDetection() ? "mobile" : "desktop",
-    // 浏览器窗口的可视区域大小
-    viewportSize: {
-      width: document.documentElement.clientWidth,
-      height: document.documentElement.clientHeight
-    }
-  }),
+  state: (): appType => {
+    // 读取本地持久化的侧边栏状态：默认收缩；用户展开/收起后记住，刷新不回弹
+    const persistedLayout = storageLocal().getItem<StorageConfigs>(
+      `${responsiveStorageNameSpace()}layout`
+    );
+    const sidebarOpened = persistedLayout?.sidebarStatus === true;
+    return {
+      sidebar: {
+        opened: sidebarOpened,
+        withoutAnimation: false,
+        isClickCollapse: !sidebarOpened
+      },
+      // 这里的layout用于监听容器拖拉后恢复对应的导航模式
+      layout: persistedLayout?.layout ?? getConfig().Layout,
+      device: deviceDetection() ? "mobile" : "desktop",
+      // 浏览器窗口的可视区域大小
+      viewportSize: {
+        width: document.documentElement.clientWidth,
+        height: document.documentElement.clientHeight
+      }
+    };
+  },
   getters: {
     getSidebarStatus(state) {
       return state.sidebar.opened;

@@ -4,7 +4,8 @@ import { getTaskPage, getOneTask } from "../../api/pmApi";
 import { message, closeAllMessage } from "@/utils/message";
 import { extractInfo, extractEmplId } from "./utils";
 import WorkerDetailModal from "./workerDetailModal.vue";
-import { Download, Plus } from "@element-plus/icons-vue";
+import { Plus } from "@element-plus/icons-vue";
+import FileExcel from "@iconify-icons/ri/file-excel-2-line";
 
 // 读取当前钉钉登录用户
 let ddUserInfo: any = localStorage.getItem("ddUserInfo");
@@ -276,7 +277,7 @@ const handleCancel = () => {
   <el-dialog v-model="dialogVisible" width="520" :close-on-click-modal="false" @close="handleCancel" class="export-dialog">
     <template #header>
       <div class="export-header">
-        <el-icon class="export-header-icon"><Download /></el-icon>
+        <span class="export-header-icon"><IconifyIconOffline :icon="FileExcel" /></span>
         <span>导出任务</span>
       </div>
     </template>
@@ -310,15 +311,21 @@ const handleCancel = () => {
             <span>选择承接人</span>
           </el-button>
         </div>
-        <span v-if="!canMultiSelect" class="tip-text">固定为当前登录用户，不可更改</span>
+        <span class="tip-text">
+          {{
+            canMultiSelect
+              ? "默认导出本人，可添加其他承接人一起导出"
+              : "当前账号仅可导出本人任务（多人导出需权限）"
+          }}
+        </span>
       </el-form-item>
     </el-form>
     <template #footer>
       <div class="export-footer">
         <el-button @click="handleCancel">取消</el-button>
-        <el-button type="primary" :loading="exporting" @click="handleExport">
-          <el-icon v-if="!exporting"><Download /></el-icon>
-          <span>导出</span>
+        <el-button color="#217346" :loading="exporting" @click="handleExport">
+          <span v-if="!exporting" class="export-btn-icon"><IconifyIconOffline :icon="FileExcel" /></span>
+          <span>导出 Excel</span>
         </el-button>
       </div>
     </template>
@@ -343,8 +350,24 @@ const handleCancel = () => {
 }
 
 .export-header-icon {
-  font-size: 18px;
-  color: var(--el-color-primary);
+  display: inline-flex;
+  align-items: center;
+  color: #217346;
+
+  svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+.export-btn-icon {
+  display: inline-flex;
+  margin-right: 6px;
+
+  svg {
+    width: 16px;
+    height: 16px;
+  }
 }
 
 .export-form :deep(.el-form-item__label) {
