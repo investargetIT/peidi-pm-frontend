@@ -114,6 +114,7 @@
       <el-tabs v-if="taskData.contacters" v-model="activeTab">
         <el-tab-pane label="工作记录" name="workRecord">
           <div class="panel-header">
+            <span class="panel-tip">工作记录为独立记录，增 / 改 / 删即时生效（不随「保存修改」）</span>
             <el-button @click="
               showWorkRecord = true;
             openType = 'new';
@@ -121,21 +122,32 @@
           </div>
           <el-table height="250" :data="workRecords" style="width: 100%">
             <el-table-column prop="content" label="工作内容"></el-table-column>
-            <el-table-column prop="timeRange" label="工作时间范围"></el-table-column>
+            <el-table-column label="工作时间范围" min-width="230">
+              <template #default="scope">
+                <div v-if="scope.row.startTime && scope.row.endTime" class="work-time">
+                  <div class="work-time-line">
+                    <span class="wt-tag">起</span>
+                    <span>{{ scope.row.startTime }}</span>
+                  </div>
+                  <div class="work-time-line">
+                    <span class="wt-tag wt-end">止</span>
+                    <span>{{ scope.row.endTime }}</span>
+                  </div>
+                </div>
+                <span v-else>{{ scope.row.timeRange || "-" }}</span>
+              </template>
+            </el-table-column>
             <el-table-column prop="workerName" label="承接人"></el-table-column>
             <el-table-column prop="createdAt" label="记录时间"></el-table-column>
             <el-table-column width="180px" label="操作" class="flex">
               <template class="flex" #default="scope">
                 <div class="flex op-btns">
-                  <el-button @click="editRecordDetail(scope.row)"
-                    :disabled="!isSuperAdminUser && !canUpdateTaskRecord(taskData)" size="small"
-                    type="default">修改</el-button>
-                  <el-button @click="openRecordDetail(scope.row)"
-                    :disabled="!isSuperAdminUser && !canUpdateTaskRecord(taskData)" size="small"
-                    type="default">详细</el-button>
-                  <el-button @click="deleteTaskFun(scope.row)"
-                    :disabled="!isSuperAdminUser && !canUpdateTaskRecord(taskData)" size="small"
-                    type="default">删除</el-button>
+                  <el-button link type="primary" @click="editRecordDetail(scope.row)"
+                    :disabled="!isSuperAdminUser && !canUpdateTaskRecord(taskData)" size="small">编辑</el-button>
+                  <el-button link type="primary" @click="openRecordDetail(scope.row)"
+                    :disabled="!isSuperAdminUser && !canUpdateTaskRecord(taskData)" size="small">详情</el-button>
+                  <el-button link type="danger" @click="deleteTaskFun(scope.row)"
+                    :disabled="!isSuperAdminUser && !canUpdateTaskRecord(taskData)" size="small">删除</el-button>
                 </div>
               </template>
             </el-table-column>
@@ -179,7 +191,7 @@
               <el-button class="upload-btn" :disabled="!isSuperAdminUser && taskData.statusName == '已完成'">选择文件</el-button>
             </div>
           </el-upload>
-          <div class="upload-tip">点击附件名可下载；选择文件后可上传新附件</div>
+          <div class="upload-tip">点击附件名可下载；新上传的附件需点右下角「保存修改」才会关联到任务</div>
         </el-tab-pane>
         <el-tab-pane label="关联链接" name="relatedLink">
           <div class="panel-header">
@@ -198,25 +210,25 @@
     </div>
     <template #footer>
       <div class="detail-footer">
-        <el-button @click="close">关闭</el-button>
-        <el-button
-          v-if="taskData.contacters && (canExamineTask(taskData) || isSuperAdminUser || updateExpectData(taskData))"
-          type="primary"
-          :loading="saving"
-          @click="saveTask"
-        >
-          保存修改
-        </el-button>
+        <span v-if="canEdit" class="footer-hint">
+          工时 / 交付时间 / 描述 / 状态 / 承接人 / 附件 / 链接 修改后，请点「保存修改」生效
+        </span>
+        <div class="footer-btns">
+          <el-button @click="close">关闭</el-button>
+          <el-button v-if="canEdit" type="primary" :loading="saving" @click="saveTask">保存修改</el-button>
+        </div>
       </div>
     </template>
   </el-dialog>
   <el-dialog v-model="showWorkRecord" width="520px" :close-on-click-modal="false" align-center
     :title="openType == 'new' ? '新增工作记录' : '编辑工作记录'">
+    <div class="record-hint">工作记录为独立记录，点「提交」后即时保存生效，不随任务的「保存修改」。</div>
     <el-form :rules="taskRules" ref="formRef" :model="workRecordData" label-position="top" class="record-form">
       <el-form-item label="时间范围" prop="timeRange">
         <el-date-picker v-model="workRecordData.timeRange" type="datetimerange" start-placeholder="开始时间"
-          end-placeholder="结束时间" format="YYYY-MM-DD HH:mm:ss" date-format="YYYY/MM/DD" :default-time="Date.now()"
-          time-format="hh:mm:ss" style="width: 100%" />
+          end-placeholder="结束时间" format="YYYY-MM-DD HH:mm:ss" value-format="YYYY-MM-DD HH:mm:ss"
+          date-format="YYYY/MM/DD" :default-time="Date.now()"
+          time-format="HH:mm:ss" style="width: 100%" />
       </el-form-item>
       <el-form-item label="工作内容" prop="workText">
         <el-input v-model="workRecordData.workText" placeholder="请输入工作内容" />
@@ -233,27 +245,15 @@
       </div>
     </template>
   </el-dialog>
-  <el-dialog class="!rounded-[8px]" v-model="showRecordDetail" width="500px" title="工作记录详情" align-center>
-    <div class="m-2 pl-6 pr-2">
-      <p class="text-base mb-4">
-        <span>执行员工:</span>
-        <span class="font-bold ml-4">{{ lineRecord.workerName }}</span>
-      </p>
-      <p class="text-base mb-4">
-        <span>工作类型:</span>
-        <span class="font-bold ml-4">{{
-          extractInfo(taskData.workTypeName).name
-          }}</span>
-      </p>
-      <p class="text-base mb-4">
-        <span>时间范围:</span>
-        <span class="font-bold ml-4">{{ lineRecord.timeRange }}</span>
-      </p>
-      <p class="text-base mb-4">
-        <span>工作内容:</span>
-        <span class="font-bold ml-4">{{ lineRecord.content }}</span>
-      </p>
-    </div>
+  <el-dialog class="!rounded-[8px]" v-model="showRecordDetail" width="560px" title="工作记录详情" align-center>
+    <el-descriptions :column="1" border class="record-detail-desc">
+      <el-descriptions-item label="执行员工">{{ lineRecord.workerName || "-" }}</el-descriptions-item>
+      <el-descriptions-item label="工作类型">{{ extractInfo(taskData.workTypeName).name }}</el-descriptions-item>
+      <el-descriptions-item label="时间范围">{{ lineRecord.timeRange || "-" }}</el-descriptions-item>
+      <el-descriptions-item label="记录时间">{{ lineRecord.createdAt || "-" }}</el-descriptions-item>
+      <el-descriptions-item label="工作内容">{{ lineRecord.content || "-" }}</el-descriptions-item>
+      <el-descriptions-item label="补充描述">{{ lineRecord.descriptionExt || "-" }}</el-descriptions-item>
+    </el-descriptions>
   </el-dialog>
   <el-dialog v-model="newLinkModal" width="480px" :close-on-click-modal="false" align-center title="新增链接">
     <el-form label-position="top" class="link-form">
@@ -266,7 +266,7 @@
     <template #footer>
       <div class="link-footer">
         <el-button @click="newLinkModal = false">取消</el-button>
-        <el-button type="primary" @click="updateTaskInfo('newlink')">新增</el-button>
+        <el-button type="primary" @click="addNewLink">新增</el-button>
       </div>
     </template>
   </el-dialog>
@@ -274,7 +274,7 @@
 </template>
 
 <script setup>
-import { defineProps, ref } from "vue";
+import { defineProps, ref, watch, computed, nextTick } from "vue";
 import {
   ElDialog,
   ElCard,
@@ -319,8 +319,11 @@ import WorkerDetailModal from "./workerDetailModal.vue";
 const postUrl = ref("");
 const uploadRef = ref(null)
 const handleRemove = (uploadFile, uploadFiles) => {
+  const name = uploadFile?.name || uploadFile?.realFileName || "";
   return ElMessageBox.confirm(
-    `确认删除该文件吗?`
+    name ? `确认删除文件「${name}」吗？` : "确认删除该文件吗？",
+    "删除附件",
+    { type: "warning", confirmButtonText: "删除", cancelButtonText: "取消" }
   ).then(
     () => true,
     () => false
@@ -334,16 +337,23 @@ const disabledDate = (time) => {
 }
 const deleteHoster = index => {
   // 如果有审核权限或者是超级管理员，那么可以删除
-  if (canExamineTask(taskData.value) || isSuperAdminUser.value) {
-    taskData.value.workers.splice(index, 1);
-    // 删除后如果长度>0，那么更新
-    if (taskData.value.workers.length > 0) {
-      updateTaskInfo();
-    } else {
-      // 提醒一下承接人不能为空
-      message('承接人不能为空', { type: 'error' });
-    }
+  if (!(canExamineTask(taskData.value) || isSuperAdminUser.value)) return;
+  // 承接人不能为空：最后一个人不允许移除
+  if (taskData.value.workers.length <= 1) {
+    message("承接人不能为空", { type: "error" });
+    return;
   }
+  const item = taskData.value.workers[index];
+  const name = item?.userName || item?.name || "";
+  ElMessageBox.confirm(
+    name ? `确定移除承接人「${name}」吗？` : "确定移除该承接人吗？",
+    "移除确认",
+    { type: "warning", confirmButtonText: "移除", cancelButtonText: "取消" }
+  )
+    .then(() => {
+      taskData.value.workers.splice(index, 1);
+    })
+    .catch(() => {});
 };
 const DINGTALK_CORP_ID = "dingfc722e531a4125b735c2f4657eb6378f";
 const updatePredictDuration = () => {
@@ -384,8 +394,6 @@ const choosePerson = type => {
       if (type == "workers") {
         console.log('hhhhhh');
         taskData.value.workers = JSON.parse(JSON.stringify(data));
-        // 更新任务信息
-        updateTaskInfo();
       }
       // alert("dd successs: " + JSON.stringify(data));
     },
@@ -463,6 +471,13 @@ if (ddUserInfo) {
 const showRecordDetail = ref(false);
 const lineRecord = ref({});
 const newLinkModal = ref(false);
+// 新增链接仅本地变更，点「保存修改」时统一提交
+const addNewLink = () => {
+  if (!newLink.value) return;
+  taskData.value.links.push(newLink.value);
+  newLink.value = "";
+  newLinkModal.value = false;
+};
 let isUpdateingData = {};
 
 const loading = ref(false);
@@ -472,10 +487,7 @@ const beforeUpload = () => {
 };
 
 const removeFule = () => {
-  setTimeout(() => {
-    console.log('remove', taskData.value.attachments.length);
-    updateTaskInfo();
-  }, 300);
+  // 附件删除仅本地变更，点「保存修改」时统一提交
 }
 
 const uploadSuccess = res => {
@@ -483,7 +495,6 @@ const uploadSuccess = res => {
   taskData.value.attachments.map(item => {
     item.realFileName = item.raw.name;
   })
-  updateTaskInfo();
 };
 
 const getFileName = arr => {
@@ -516,6 +527,22 @@ const { taskDetail } = defineProps({
 const taskData = ref({});
 const userNameMap = useUserNameMap();
 const taskDataBackup = ref({});
+
+// 未保存变更跟踪：数据加载完成后，任何改动标记 dirty；保存成功后清除
+const ready = ref(false);
+const dirty = ref(false);
+const canEdit = computed(() => {
+  const d = taskData.value;
+  if (!d?.contacters) return false;
+  return !!(canExamineTask(d) || isSuperAdminUser.value || updateExpectData(d));
+});
+watch(
+  taskData,
+  () => {
+    if (ready.value) dirty.value = true;
+  },
+  { deep: true }
+);
 const workRecords = ref([]);
 const activeTab = ref("workRecord");
 const emit = defineEmits(["closeModal", "refresh"]);
@@ -566,6 +593,10 @@ const getOneTaskFun = () => {
       data.attachments = JSON.parse(JSON.stringify(newArr));
       taskData.value = data;
       taskDataBackup.value = JSON.parse(JSON.stringify(data));
+      nextTick(() => {
+        ready.value = true;
+        dirty.value = false;
+      });
     }
   });
 };
@@ -645,6 +676,7 @@ const updateTaskInfo = val => {
       newLink.value = "";
       // 更新成功后更新备份数据
       taskDataBackup.value = JSON.parse(JSON.stringify(taskData.value));
+      dirty.value = false;
       emit("refresh");
     } else {
       if (val == "newlink") {
@@ -669,17 +701,41 @@ const openRecordDetail = val => {
   showRecordDetail.value = true;
   lineRecord.value = val;
 };
+const escapeHtml = s =>
+  String(s ?? "").replace(
+    /[&<>"']/g,
+    c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]
+  );
+
 const deleteTaskFun = val => {
-  console.log("val", val);
-  deleteTaskRecord({
-    id: val.id
-  }).then(res => {
-    const { code } = res;
-    if (code == 200) {
-      message("删除任务记录成功", { type: "success" });
-      getTaskRecordFun();
+  const rawContent = val?.content || "";
+  const content = rawContent.slice(0, 60) + (rawContent.length > 60 ? "…" : "");
+  const range = val?.timeRange || "";
+  ElMessageBox.confirm(
+    `确定删除这条工作记录吗？<br/><br/>` +
+      `<div>内容：${escapeHtml(content)}</div>` +
+      `<div>时间：${escapeHtml(range)}</div><br/>` +
+      `<div style="color:#f56c6c;font-weight:600;">⚠️ 删除即时生效，且不可恢复。</div>`,
+    "删除确认",
+    {
+      type: "warning",
+      confirmButtonText: "删除",
+      cancelButtonText: "取消",
+      dangerouslyUseHTMLString: true
     }
-  });
+  )
+    .then(() => {
+      deleteTaskRecord({
+        id: val.id
+      }).then(res => {
+        const { code } = res;
+        if (code == 200) {
+          message("删除工作记录成功", { type: "success" });
+          getTaskRecordFun();
+        }
+      });
+    })
+    .catch(() => {});
 };
 const workRecordData = ref({
   timeRange: "",
@@ -695,7 +751,25 @@ const taskRules = {
   ]
 };
 const close = () => {
-  emit("closeModal");
+  const done = () => emit("closeModal");
+  if (!dirty.value) {
+    done();
+    return;
+  }
+  ElMessageBox.confirm(
+    "有未保存的修改，确定关闭吗？未保存的修改将丢失。",
+    "未保存提醒",
+    {
+      type: "warning",
+      confirmButtonText: "放弃修改并关闭",
+      cancelButtonText: "继续编辑"
+    }
+  )
+    .then(() => {
+      dirty.value = false;
+      done();
+    })
+    .catch(() => {});
 };
 const updateWorkRecordFun = () => {
   updateTaskRecord({
@@ -727,36 +801,37 @@ const addWorkRecord = async () => {
     return;
   }
   await formRef.value.validate((valid, fields) => {
-    if (valid) {
-      if (openType.value == "edit") {
-        updateWorkRecordFun();
-        return;
-      }
-      console.log(
-        "workRecordData",
-        workRecordData.value.timeRange,
-        workRecordData.value.timeRange[0],
-        workRecordData.value.timeRange[1]
-      );
-      newTaskRecord({
-        content: workRecordData.value.workText,
-        descriptionExt: workRecordData.value.suppleDescription,
-        endTime: workRecordData.value.timeRange[1],
-        startTime: workRecordData.value.timeRange[0],
-        taskId: taskDetail.id,
-        worker: { userName: ddUserInfo.name, userId: ddUserInfo.userid }
-      }).then(res => {
-        const { code, data } = res;
-        if (code == 200) {
-          message("添加任务记录成功", { type: "success" });
-          showWorkRecord.value = false;
-          workRecordData.value.suppleDescription = "";
-          workRecordData.value.timeRange = "";
-          workRecordData.value.workText = "";
-          getTaskRecordFun();
+    if (!valid) return;
+    ElMessageBox.confirm("确定提交这条工作记录吗？", "提交确认", {
+      type: "info",
+      confirmButtonText: "提交",
+      cancelButtonText: "取消"
+    })
+      .then(() => {
+        if (openType.value == "edit") {
+          updateWorkRecordFun();
+          return;
         }
-      });
-    }
+        newTaskRecord({
+          content: workRecordData.value.workText,
+          descriptionExt: workRecordData.value.suppleDescription,
+          endTime: workRecordData.value.timeRange[1],
+          startTime: workRecordData.value.timeRange[0],
+          taskId: taskDetail.id,
+          worker: { userName: ddUserInfo.name, userId: ddUserInfo.userid }
+        }).then(res => {
+          const { code, data } = res;
+          if (code == 200) {
+            message("添加任务记录成功", { type: "success" });
+            showWorkRecord.value = false;
+            workRecordData.value.suppleDescription = "";
+            workRecordData.value.timeRange = "";
+            workRecordData.value.workText = "";
+            getTaskRecordFun();
+          }
+        });
+      })
+      .catch(() => {});
   });
 };
 
@@ -767,7 +842,6 @@ const workerDetailModalRef = ref(null);
 const workerDetailModalRefresh = (data) => {
   console.log('workerDetailModalRefresh', data);
   taskData.value.workers = data;
-  updateTaskInfo();
 }
 </script>
 <style scoped>
@@ -948,6 +1022,53 @@ const workerDetailModalRefresh = (data) => {
   color: #1f2329;
 }
 
+.record-detail-desc :deep(.el-descriptions__label) {
+  width: 96px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #606266;
+  background: #f7f9fc;
+}
+
+.record-detail-desc :deep(.el-descriptions__content) {
+  font-size: 14px;
+  color: #1f2329;
+}
+
+.record-detail-desc :deep(.el-descriptions__cell) {
+  padding: 12px 14px;
+}
+
+/* 工作时间范围展示 */
+.work-time {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.work-time-line {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.wt-tag {
+  flex: none;
+  padding: 0 5px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  border-radius: 4px;
+}
+
+.wt-end {
+  color: #8a919f;
+  background: #f2f3f5;
+}
+
 /* ===== 详情内 Tab 胶囊化 ===== */
 :deep(.el-tabs__header) {
   margin-bottom: 16px;
@@ -1020,6 +1141,25 @@ const workerDetailModalRefresh = (data) => {
   margin-bottom: 10px;
 }
 
+.panel-tip {
+  margin-right: auto;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--el-color-primary);
+}
+
+.record-hint {
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  border: 1px solid var(--el-color-primary-light-7);
+  border-radius: 8px;
+}
+
 .upload-trigger {
   display: flex;
   justify-content: flex-end;
@@ -1030,10 +1170,24 @@ const workerDetailModalRefresh = (data) => {
 .detail-footer {
   display: flex;
   gap: 12px;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
 }
 
-.detail-footer .el-button + .el-button {
+.footer-hint {
+  font-size: 12px;
+  line-height: 1.4;
+  color: #9aa0a6;
+}
+
+.footer-btns {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.footer-btns .el-button + .el-button {
   margin-left: 0;
 }
 
