@@ -254,14 +254,10 @@ const form = ref({
   description: ""
 });
 
-watch(
-  [currentPageNum, pageSize, activeTab, form],
-  () => {
-    console.log("currentPageNum", currentPageNum.value);
-    getCurrentPage();
-  },
-  { deep: true }
-);
+// 仅分页/每页条数/切换变化自动请求；搜索条件变化需点击「搜索」
+watch([currentPageNum, pageSize, activeTab], () => {
+  getCurrentPage();
+});
 const tableData = ref([
   {
     id: "T1485",
@@ -319,8 +315,11 @@ const clear = () => {
     requester: "",
     assignee: "",
     range: "",
-    topic: ""
+    topic: "",
+    description: ""
   };
+  // 清空是显式操作，整理条件后重新查询
+  getCurrentPage();
 };
 
 
