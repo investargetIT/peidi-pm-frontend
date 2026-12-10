@@ -323,7 +323,7 @@ const handleCancel = () => {
     <template #footer>
       <div class="export-footer">
         <el-button @click="handleCancel">取消</el-button>
-        <el-button color="#217346" :loading="exporting" @click="handleExport">
+        <el-button type="primary" :loading="exporting" @click="handleExport">
           <span v-if="!exporting" class="export-btn-icon"><IconifyIconOffline :icon="FileExcel" /></span>
           <span>导出 Excel</span>
         </el-button>
@@ -352,7 +352,7 @@ const handleCancel = () => {
 .export-header-icon {
   display: inline-flex;
   align-items: center;
-  color: #217346;
+  color: var(--el-color-primary);
 
   svg {
     width: 18px;

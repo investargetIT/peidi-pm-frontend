@@ -1,5 +1,5 @@
 <template>
-  <el-dialog v-model="jjj" class="relative task-detail-dialog" :before-close="close" width="1000px">
+  <el-dialog v-model="jjj" class="relative task-detail-dialog" :before-close="close" :close-on-click-modal="false" width="1000px">
     <template #header>
       <div class="detail-dialog-header">
         <span class="detail-dialog-title">任务详情</span>
@@ -21,7 +21,8 @@
           {{ dayjs(taskData.updateAt).format("YYYY/MM/DD") }}
         </span>
       </div>
-      <el-form v-if="taskData.contacters" :model="taskForm">
+      <div v-if="taskData.contacters" class="detail-info">
+      <el-form :model="taskForm">
         <el-row :gutter="20">
           <el-col :span="12">
             <el-form-item label="需求发起人">
@@ -30,17 +31,32 @@
 
           <el-col :span="12">
             <el-form-item label="承接人">
-              <el-button v-if="canExamineTask(taskData) || isSuperAdminUser"
-                @click="workerDetailModalRef && workerDetailModalRef.handleShow()">选择承接人</el-button>
-              <div v-if="taskData.workers.length" class="helpers">
-                <p v-for="(item, index) in taskData.workers" class="help-item">
-                  {{ item.name || item.userName }}
-                  <el-icon @click="deleteHoster(index)">
+              <div class="person-field" :class="{ 'is-empty': !(taskData.workers || []).length }">
+                <span
+                  v-for="(item, index) in (taskData.workers || [])"
+                  :key="item.userId || item.userName || index"
+                  class="person-chip"
+                >
+                  <span class="person-chip-name">{{ item.name || item.userName }}</span>
+                  <el-icon
+                    v-if="canExamineTask(taskData) || isSuperAdminUser"
+                    class="person-chip-close"
+                    @click="deleteHoster(index)"
+                  >
                     <Close />
                   </el-icon>
-                </p>
+                </span>
+                <span v-if="!(taskData.workers || []).length" class="person-placeholder">暂无承接人</span>
+                <el-button
+                  v-if="canExamineTask(taskData) || isSuperAdminUser"
+                  class="person-add"
+                  text
+                  circle
+                  @click="workerDetailModalRef && workerDetailModalRef.handleShow()"
+                >
+                  <el-icon><Plus /></el-icon>
+                </el-button>
               </div>
-              <span v-if="taskData.workers?.length === 0">无</span>
             </el-form-item></el-col>
         </el-row>
         <el-row :gutter="20">
@@ -94,6 +110,7 @@
           </el-col>
         </el-row>
       </el-form>
+      </div>
       <el-tabs v-if="taskData.contacters" v-model="activeTab">
         <el-tab-pane label="工作记录" name="workRecord">
           <div class="panel-header">
@@ -162,6 +179,7 @@
               <el-button class="upload-btn" :disabled="!isSuperAdminUser && taskData.statusName == '已完成'">选择文件</el-button>
             </div>
           </el-upload>
+          <div class="upload-tip">点击附件名可下载；选择文件后可上传新附件</div>
         </el-tab-pane>
         <el-tab-pane label="关联链接" name="relatedLink">
           <div class="panel-header">
@@ -182,7 +200,7 @@
       <div class="detail-footer">
         <el-button @click="close">关闭</el-button>
         <el-button
-          v-if="canExamineTask(taskData) || isSuperAdminUser || updateExpectData(taskData)"
+          v-if="taskData.contacters && (canExamineTask(taskData) || isSuperAdminUser || updateExpectData(taskData))"
           type="primary"
           :loading="saving"
           @click="saveTask"
@@ -192,27 +210,30 @@
       </div>
     </template>
   </el-dialog>
-  <el-dialog v-model="showWorkRecord" width="500px" :title="openType == 'new' ? '新增工作记录' : '编辑工作记录'">
-    <el-form :rules="taskRules" ref="formRef" :model="workRecordData" label-width="auto" style="max-width: 600px">
+  <el-dialog v-model="showWorkRecord" width="520px" :close-on-click-modal="false" align-center
+    :title="openType == 'new' ? '新增工作记录' : '编辑工作记录'">
+    <el-form :rules="taskRules" ref="formRef" :model="workRecordData" label-position="top" class="record-form">
       <el-form-item label="时间范围" prop="timeRange">
-        <div class="block">
-          <el-date-picker v-model="workRecordData.timeRange" type="datetimerange" start-placeholder="开始时间"
-            end-placeholder="结束时间" format="YYYY-MM-DD HH:mm:ss" date-format="YYYY/MM/DD" :default-time="Date.now()"
-            time-format="hh:mm:ss" />
-        </div>
+        <el-date-picker v-model="workRecordData.timeRange" type="datetimerange" start-placeholder="开始时间"
+          end-placeholder="结束时间" format="YYYY-MM-DD HH:mm:ss" date-format="YYYY/MM/DD" :default-time="Date.now()"
+          time-format="hh:mm:ss" style="width: 100%" />
       </el-form-item>
       <el-form-item label="工作内容" prop="workText">
-        <el-input v-model="workRecordData.workText" />
+        <el-input v-model="workRecordData.workText" placeholder="请输入工作内容" />
       </el-form-item>
       <el-form-item label="补充描述" prop="suppleDescription">
-        <el-input type="textarea" v-model="workRecordData.suppleDescription" />
+        <el-input type="textarea" :rows="3" resize="vertical" v-model="workRecordData.suppleDescription"
+          placeholder="补充说明（选填）" />
       </el-form-item>
-      <el-button type="primary" @click="addWorkRecord" style="margin-left: 230px">
-        确定提交
-      </el-button>
     </el-form>
+    <template #footer>
+      <div class="record-footer">
+        <el-button @click="showWorkRecord = false">取消</el-button>
+        <el-button type="primary" @click="addWorkRecord">确定提交</el-button>
+      </div>
+    </template>
   </el-dialog>
-  <el-dialog class="top-[20vh] !rounded-[8px]" v-model="showRecordDetail" width="500px" title="工作记录详情">
+  <el-dialog class="!rounded-[8px]" v-model="showRecordDetail" width="500px" title="工作记录详情" align-center>
     <div class="m-2 pl-6 pr-2">
       <p class="text-base mb-4">
         <span>执行员工:</span>
@@ -234,9 +255,20 @@
       </p>
     </div>
   </el-dialog>
-  <el-dialog class="!top-[20vh] flex justify-center" v-model="newLinkModal">
-    <el-input class="!w-[500px] m-6" v-model="newLink"></el-input>
-    <el-button type="primary" @click="updateTaskInfo('newlink')">新增</el-button>
+  <el-dialog v-model="newLinkModal" width="480px" :close-on-click-modal="false" align-center title="新增链接">
+    <el-form label-position="top" class="link-form">
+      <el-form-item label="链接地址">
+        <el-input v-model="newLink" placeholder="请输入链接地址，例如 https://..." clearable>
+          <template #prefix><el-icon><Link /></el-icon></template>
+        </el-input>
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <div class="link-footer">
+        <el-button @click="newLinkModal = false">取消</el-button>
+        <el-button type="primary" @click="updateTaskInfo('newlink')">新增</el-button>
+      </div>
+    </template>
   </el-dialog>
   <WorkerDetailModal :workersData="taskData.workers" @refresh="workerDetailModalRefresh" ref="workerDetailModalRef" />
 </template>
@@ -744,7 +776,7 @@ const workerDetailModalRefresh = (data) => {
   justify-content: space-between;
 
   .detail-dialog-title {
-    font-size: 18px;
+    font-size: 16px;
     font-weight: 700;
     color: #1f2329;
   }
@@ -780,13 +812,115 @@ const workerDetailModalRefresh = (data) => {
   color: #9aa0a6;
 }
 
+/* 详情字段区：浅色分区，标签弱化、内容加重，增强辨识度 */
+.detail-info {
+  padding: 16px 16px 2px;
+  margin-bottom: 18px;
+  background: #f7f9fc;
+  border: 1px solid var(--pure-border-color);
+  border-radius: 10px;
+}
+
 :deep(.el-form-item) {
   margin-bottom: 14px;
 }
 
 :deep(.el-form-item__label) {
   font-weight: 500;
-  color: #6b7280;
+  color: #909399;
+}
+
+:deep(.el-form-item__content) {
+  font-weight: 500;
+  color: #1f2329;
+}
+
+/* 文件附件：选择文件触发区铺满，配合 .upload-trigger 让按钮靠右 */
+:deep(.upload-demo .el-upload) {
+  display: block;
+  width: 100%;
+}
+
+.upload-tip {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+/* 承接人人员控件 */
+.person-field {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  background: #fff;
+  border: 1px solid var(--el-border-color);
+  border-radius: 8px;
+}
+
+.person-chip {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  padding: 1px 8px;
+  font-size: 13px;
+  color: #1f2329;
+  background: var(--el-color-primary-light-9);
+  border: 1px solid var(--el-color-primary-light-7);
+  border-radius: 999px;
+}
+
+.person-chip-name {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.person-chip-close {
+  color: #909399;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--el-color-danger);
+  }
+}
+
+.person-placeholder {
+  font-size: 13px;
+  color: var(--el-text-color-placeholder);
+}
+
+.person-add {
+  margin-left: auto;
+  color: var(--el-color-primary);
+}
+
+/* 新增工作记录 / 新增链接 弹窗 */
+.record-footer,
+.link-footer {
+  display: flex;
+  gap: 12px;
+  justify-content: flex-end;
+}
+
+.record-footer .el-button + .el-button,
+.link-footer .el-button + .el-button {
+  margin-left: 0;
+}
+
+.record-form :deep(.el-form-item),
+.link-form :deep(.el-form-item) {
+  margin-bottom: 16px;
+}
+
+.record-form :deep(.el-form-item__label),
+.link-form :deep(.el-form-item__label) {
+  font-weight: 600;
+  color: #1f2329;
 }
 
 /* ===== 详情内 Tab 胶囊化 ===== */

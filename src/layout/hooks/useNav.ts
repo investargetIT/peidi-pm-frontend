@@ -13,6 +13,7 @@ import { useUserStoreHook } from "@/store/modules/user";
 import { useGlobal, isAllEmpty } from "@pureadmin/utils";
 import { usePermissionStoreHook } from "@/store/modules/permission";
 import { getUserPage } from "@/api/ui";
+import { getToken } from "@/utils/auth";
 import ExitFullscreen from "@iconify-icons/ri/fullscreen-exit-fill";
 import Fullscreen from "@iconify-icons/ri/fullscreen-fill";
 
@@ -24,6 +25,9 @@ const remoteAvatarUrl = ref("");
 let avatarTriedFor = "";
 function loadDingAvatar() {
   try {
+    // 未登录（无 token）不请求，避免触发鉴权拦截/登出跳转
+    const tokenInfo: any = getToken();
+    if (!tokenInfo?.accessToken) return;
     const dd = JSON.parse(localStorage.getItem("ddUserInfo") || "{}");
     const check = JSON.parse(localStorage.getItem("user-check-info") || "{}");
     const dingId = dd?.userid || dd?.dingId || check?.dingId;

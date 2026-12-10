@@ -173,13 +173,27 @@ getTaskTypeEnum().then(res => {
 // const tableData = ref([]);
 
 const currentPage = ref([]);
+const PAGE_SIZE_KEY = "peidi-task-pageSize";
 const pageSizeArr = ref([5, 10, 15, 20]);
-const pageSize = ref(pageSizeArr.value[1]);
+const savedPageSize = Number(localStorage.getItem(PAGE_SIZE_KEY));
+const pageSize = ref(
+  pageSizeArr.value.includes(savedPageSize)
+    ? savedPageSize
+    : pageSizeArr.value[1]
+);
 
 const handleSizeChange = (val: number) => {
   pageSize.value = val;
+  // 记住每页条数，刷新后保持
+  localStorage.setItem(PAGE_SIZE_KEY, String(val));
 };
-const currentPageNum = ref(1);
+const PAGE_NUM_KEY = "peidi-task-pageNum";
+const savedPageNum = Number(localStorage.getItem(PAGE_NUM_KEY));
+const currentPageNum = ref(savedPageNum >= 1 ? savedPageNum : 1);
+// 记住当前页码，刷新后保持
+watch(currentPageNum, val => {
+  if (val >= 1) localStorage.setItem(PAGE_NUM_KEY, String(val));
+});
 
 const getAllCateFun = () => {
   getAllCate({}).then(res => {
@@ -273,11 +287,20 @@ const getCurrentPage = () => {
     searchStr: JSON.stringify(searchArr),
     sortStr: JSON.stringify(sortStr)
   }).then(res => {
-    console.log("res", res);
     if (res?.code) {
-      allLength.value = res?.data?.total;
+      const total = res?.data?.total || 0;
+      const pages = Math.max(1, Math.ceil(total / Number(pageSize.value)));
+      // 页码越界兜底：超出总页数回到最后一页；无数据回到第 1 页（会触发 watch 重新请求）
+      if (total > 0 && currentPageNum.value > pages) {
+        currentPageNum.value = pages;
+        return;
+      }
+      if (total === 0 && currentPageNum.value !== 1) {
+        currentPageNum.value = 1;
+        return;
+      }
+      allLength.value = total;
       currentPage.value = res?.data?.records || [];
-      console.log("currentPage1", currentPage.value);
     }
   });
 };
@@ -661,7 +684,7 @@ const exportDialogClose = () => {
             content="按当前筛选条件导出任务明细（含工作记录、附件、链接等）为 Excel 文件"
             placement="top"
           >
-            <el-button color="#217346" @click="exportDialogShow = true">
+            <el-button type="primary" @click="exportDialogShow = true">
               <span class="export-btn-icon"><IconifyIconOffline :icon="FileExcel" /></span>
               <span>导出 Excel</span>
             </el-button>
@@ -680,21 +703,41 @@ const exportDialogClose = () => {
           border-radius: 8px;
         " @sort-change="handleSortChange">
         <el-table-column prop="workContent" label="工作内容">
+          <template #header="{ column }">
+            <el-tooltip :content="column.label" placement="top" :show-after="150">
+              <span class="th-title">{{ column.label }}</span>
+            </el-tooltip>
+          </template>
           <template #default="scope">
             <span>{{ (scope.row.workContent) }}</span>
           </template>
         </el-table-column>
         <el-table-column prop="priorityName" label="优先级" width="88" align="center">
+          <template #header="{ column }">
+            <el-tooltip :content="column.label" placement="top" :show-after="150">
+              <span class="th-title">{{ column.label }}</span>
+            </el-tooltip>
+          </template>
           <template #default="scope">
             <Level :level="scope.row.priorityName" />
           </template>
         </el-table-column>
         <el-table-column prop="title" label="任务主题">
+          <template #header="{ column }">
+            <el-tooltip :content="column.label" placement="top" :show-after="150">
+              <span class="th-title">{{ column.label }}</span>
+            </el-tooltip>
+          </template>
           <template #default="scope">
             <span class="clickable-topic" @click="handleTopicClick(scope.row)">{{ scope.row.title }}</span>
           </template>
         </el-table-column>
         <el-table-column prop="contacters" label="需求发起人">
+          <template #header="{ column }">
+            <el-tooltip :content="column.label" placement="top" :show-after="150">
+              <span class="th-title">{{ column.label }}</span>
+            </el-tooltip>
+          </template>
           <template #default="scope">
             <span>{{
               scope.row.contacters?.length
@@ -704,6 +747,11 @@ const exportDialogClose = () => {
           </template>
         </el-table-column>
         <el-table-column prop="workers" label="承接人" min-width="160">
+          <template #header="{ column }">
+            <el-tooltip :content="column.label" placement="top" :show-after="150">
+              <span class="th-title">{{ column.label }}</span>
+            </el-tooltip>
+          </template>
           <template #default="scope">
             <div v-if="scope.row.workers?.length" class="worker-cell">
               <span
@@ -718,17 +766,38 @@ const exportDialogClose = () => {
           </template>
         </el-table-column>
         <el-table-column prop="predictDuration" label="预计工时（小时）" width="170" align="center" sortable="custom">
+          <template #header="{ column }">
+            <el-tooltip :content="column.label" placement="top" :show-after="150">
+              <span class="th-title">{{ column.label }}</span>
+            </el-tooltip>
+          </template>
           <template #default="scope">
             <span class="duration-cell">{{ formatDuration(scope.row.predictDuration) }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="expectEndDate" label="期望完成时间" sortable="custom"></el-table-column>
+        <el-table-column prop="expectEndDate" label="期望完成时间" min-width="150" sortable="custom">
+          <template #header="{ column }">
+            <el-tooltip :content="column.label" placement="top" :show-after="150">
+              <span class="th-title">{{ column.label }}</span>
+            </el-tooltip>
+          </template>
+        </el-table-column>
         <el-table-column prop="statusName" label="任务状态">
+          <template #header="{ column }">
+            <el-tooltip :content="column.label" placement="top" :show-after="150">
+              <span class="th-title">{{ column.label }}</span>
+            </el-tooltip>
+          </template>
           <template #default="scope">
             <TaskStatus :statusName="scope.row.statusName" />
           </template>
         </el-table-column>
         <el-table-column prop="closeDescriptionExt" label="关闭原因">
+          <template #header="{ column }">
+            <el-tooltip :content="column.label" placement="top" :show-after="150">
+              <span class="th-title">{{ column.label }}</span>
+            </el-tooltip>
+          </template>
           <template #default="scope">
             <el-tooltip class="item cursor-pointer" effect="dark" v-if="scope.row.closeDescriptionExt"
               :content="scope.row.closeDescriptionExt" placement="top">
@@ -741,7 +810,12 @@ const exportDialogClose = () => {
             <span v-else>-</span>
           </template>
         </el-table-column>
-        <el-table-column fixed="right" prop="endDate" label="快捷操作">
+        <el-table-column fixed="right" prop="endDate" label="快捷操作" width="180">
+          <template #header="{ column }">
+            <el-tooltip :content="column.label" placement="top" :show-after="150">
+              <span class="th-title">{{ column.label }}</span>
+            </el-tooltip>
+          </template>
           <template #default="scope">
             <div class="flex op-btns">
               <el-button size="small"
@@ -749,7 +823,7 @@ const exportDialogClose = () => {
                 type="primary"
                 :disabled="!isSuperAdminUser &&(!canExamineTask(scope.row) || scope.row.statusName == '已关闭')"
                 @click="updateTaskFun(scope.row)">分配</el-button>
-              <el-tag v-if="scope.row.workers?.length && scope.row.predictDuration" type="success" effect="light" round>
+              <el-tag v-if="scope.row.workers?.length && scope.row.predictDuration" type="primary" effect="light" round>
                 已分配
               </el-tag>
 
@@ -765,10 +839,11 @@ const exportDialogClose = () => {
     <el-pagination class="pagination" v-model:current-page="currentPageNum" @current-change="changeCurrentPage"
       v-model:page-size="pageSize" :page-sizes="pageSizeArr" @size-change="handleSizeChange"
       layout="total, sizes, prev, pager, next, jumper" :total="allLength" />
-    <el-dialog v-model="dialogFormVisible" :title="actionType == 'new' ? '添加新任务' : '修改任务'" width="800">
+    <el-dialog v-model="dialogFormVisible" :title="actionType == 'new' ? '添加新任务' : '修改任务'" width="1000px"
+      top="4vh" :close-on-click-modal="false" class="add-task-edit-dialog">
       <AddTask v-if="dialogFormVisible" @finish="getCurrentPage"
         @close="dialogFormVisible = false; getTaskUnassignedFun();" :actionType="actionType" :taskData="taskData"
-        :examine="true" />
+        :examine="true" :show-title="false" />
     </el-dialog>
     <el-dialog v-model="dialogDeleteVisible" title="" width="500">
       <span>确定删除该任务吗？</span>
@@ -816,7 +891,7 @@ const exportDialogClose = () => {
   position: relative;
 }
 .mark-badge {
-  background-color: red;
+  background-color: var(--el-color-primary);
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -1079,6 +1154,11 @@ const exportDialogClose = () => {
   }
 }
 
+/* 修改/新增任务弹窗：压缩内边距，尽量一屏展示 */
+.add-task-edit-dialog :deep(.el-dialog__body) {
+  padding: 12px 16px;
+}
+
 .op-btns {
   display: flex;
   gap: 8px;
@@ -1124,7 +1204,22 @@ const exportDialogClose = () => {
 :deep(.el-table th.el-table__cell) {
   height: 46px;
   font-weight: 600;
+  white-space: nowrap;
   background: #f7f9fc;
+}
+
+:deep(.el-table th.el-table__cell .cell) {
+  white-space: nowrap;
+}
+
+/* 列名不换行、超长省略；inline-block 以免把排序箭头挤到下一行 */
+.th-title {
+  display: inline-block;
+  max-width: calc(100% - 18px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  white-space: nowrap;
 }
 
 :deep(.el-table td.el-table__cell) {

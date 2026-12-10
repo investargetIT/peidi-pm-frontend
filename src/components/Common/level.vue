@@ -28,18 +28,19 @@ const { level } = defineProps(["level"]);
   border-radius: 6px;
 }
 
+/* 单色系：灰 → 主色浅底 → 主色实底，用深浅表达轻重 */
 .low {
-  color: #606266;
+  color: #8c8c8c;
   background-color: #f2f3f5;
 }
 
 .middle {
-  color: #ad6800;
-  background-color: #fff7e6;
+  color: var(--el-color-primary);
+  background-color: var(--el-color-primary-light-9);
 }
 
 .high {
-  color: #cf1322;
-  background-color: #fff1f0;
+  color: #fff;
+  background-color: var(--el-color-primary);
 }
 </style>

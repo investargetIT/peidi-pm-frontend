@@ -28,8 +28,6 @@ import { getUserPage } from "@/api/ui";
 import DefaultAvatar from "@/assets/user.jpg";
 import {
   CircleCheckFilled,
-  Check,
-  RefreshLeft,
   Plus,
   Download,
   Link,
@@ -172,7 +170,7 @@ defineOptions({
   name: "addTask"
 });
 const emit = defineEmits(["close", "finish"]);
-const { actionType, taskData, examine, autoSaveKey } = defineProps(["actionType", "taskData", "examine", "autoSaveKey"]);
+const { actionType, taskData, examine, autoSaveKey, showTitle } = defineProps(["actionType", "taskData", "examine", "autoSaveKey", "showTitle"]);
 let ddUserInfo = localStorage.getItem("ddUserInfo");
 if (ddUserInfo) {
   ddUserInfo = JSON.parse(ddUserInfo);
@@ -884,8 +882,8 @@ watch(
 <template>
   <div class="container1">
     <el-form label-position="top" label-width="auto" v-loading="loading" element-loading-text="上传中。。。" ref="formRef"
-      :rules="taskRules" :model="newTaskData">
-      <div class="title-bar">
+      :rules="taskRules" :model="newTaskData" :validate-on-rule-change="false">
+      <div class="title-bar" v-if="showTitle !== false">
         <p class="title-text">
           {{ isNew ? "新建" : "修改" }}任务
         </p>
@@ -949,22 +947,23 @@ watch(
               <el-icon><InfoFilled /></el-icon>
               <span>请先选择「工作类型」</span>
             </div>
-            <div v-if="downloadFileName.length" class="download-links">
-              <el-link
-                v-for="item in downloadFileName"
-                :key="item"
-                type="primary"
-                :underline="false"
-                :disabled="isEdit"
-                @click="chaohuiDownload(item)"
-              >
-                <el-icon><Download /></el-icon>
-                <span class="download-name">{{ item }}</span>
-              </el-link>
-            </div>
           </el-form-item>
         </el-col>
       </el-row>
+      <div v-if="downloadFileName.length" class="template-files">
+        <span class="template-files-label">模板文件</span>
+        <el-link
+          v-for="item in downloadFileName"
+          :key="item"
+          type="primary"
+          :underline="false"
+          :disabled="isEdit"
+          @click="chaohuiDownload(item)"
+        >
+          <el-icon><Download /></el-icon>
+          <span class="download-name">{{ item }}</span>
+        </el-link>
+      </div>
       <div class="section-title">优先级与时间</div>
       <el-row :gutter="20">
         <el-col :span="6">
@@ -1106,13 +1105,9 @@ watch(
     </el-form>
     <!-- <template #footer> -->
     <div class="dialog-footer">
-      <el-button :disabled="isEdit || loading" @click="resetData">
-        <el-icon><RefreshLeft /></el-icon>
-        <span>重置</span>
-      </el-button>
+      <el-button :disabled="isEdit || loading" @click="resetData">重置</el-button>
       <el-button type="primary" :disabled="loading" @click="isNew ? addNewTask() : updateTaskFun()">
-        <el-icon><Check /></el-icon>
-        <span>{{ isNew ? "立即提交" : "保存修改" }}</span>
+        {{ isNew ? "立即提交" : "保存修改" }}
       </el-button>
     </div>
     <PersonPicker
@@ -1128,7 +1123,7 @@ watch(
 
 <style lang="scss" scoped>
 .container1 {
-  padding: 24px;
+  padding: 18px;
   background-color: #fff;
   border: 1px solid var(--pure-border-color);
   border-radius: 12px;
@@ -1140,7 +1135,7 @@ watch(
   }
 
   :deep(.el-form-item) {
-    margin-bottom: 20px;
+    margin-bottom: 12px;
   }
 
   :deep(.el-input__wrapper),
@@ -1159,13 +1154,13 @@ watch(
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-bottom: 16px;
-  margin-bottom: 20px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
   border-bottom: 1px solid var(--pure-border-color);
 
   .title-text {
     margin: 0;
-    font-size: 22px;
+    font-size: 18px;
     font-weight: 800;
     color: #1f2329;
   }
@@ -1221,8 +1216,8 @@ watch(
   display: flex;
   gap: 12px;
   justify-content: flex-end;
-  padding-top: 16px;
-  margin-top: 8px;
+  padding-top: 12px;
+  margin-top: 4px;
   border-top: 1px solid var(--pure-border-color);
 
   .el-button {
@@ -1234,7 +1229,7 @@ watch(
   display: flex;
   gap: 8px;
   align-items: center;
-  margin: 6px 0 14px;
+  margin: 4px 0 10px;
   font-size: 14px;
   font-weight: 700;
   color: #1f2329;
@@ -1329,6 +1324,25 @@ watch(
   flex-wrap: wrap;
   gap: 4px 16px;
   margin-top: 6px;
+}
+
+/* 模板文件：独立分块，避免挤占工作内容下拉 */
+.template-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  align-items: center;
+  padding: 8px 12px;
+  margin-bottom: 14px;
+  background: #f7f9fc;
+  border: 1px dashed var(--el-border-color);
+  border-radius: 8px;
+}
+
+.template-files-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #6b7280;
 }
 
 .download-name {

@@ -30,6 +30,12 @@ body.task-system {
   text-rendering: auto;
   -webkit-font-smoothing: antialiased;
 
+  /* 任务系统内弹窗标题统一加粗 */
+  .el-dialog__title {
+    font-weight: 700;
+    color: #1f2329;
+  }
+
   /* ---------- 主题色：任务系统专用 #09348B ---------- */
   --el-color-primary: #09348b;
   --el-color-primary-light-3: #5371ae;

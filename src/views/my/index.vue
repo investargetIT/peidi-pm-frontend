@@ -442,7 +442,7 @@ const allLength = ref(0);
           </el-col>
         </el-row>
         <div class="filter-actions">
-          <div class="filter-actions-left">
+          <div class="filter-actions-right">
             <el-button type="primary" icon="search" @click="getCurrentPage">搜索</el-button>
             <el-button icon="refresh" @click="clear">清空</el-button>
           </div>
@@ -460,7 +460,7 @@ const allLength = ref(0);
             <span>{{ (scope.row.workContent) }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="priorityName" label="优先级">
+        <el-table-column prop="priorityName" label="优先级" width="88" align="center">
           <template #default="scope">
             <Level :level="scope.row.priorityName" />
           </template>
@@ -483,11 +483,14 @@ const allLength = ref(0);
               }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="workers" label="承接人">
+        <el-table-column prop="workers" label="承接人" min-width="160">
           <template #default="scope">
-            <span>{{
-              scope.row.workers?.length ? getAllName(scope.row.workers) : "-"
-              }}</span>
+            <div v-if="scope.row.workers?.length" class="worker-cell">
+              <span v-for="(w, i) in scope.row.workers" :key="w.userId || w.userName || i" class="worker-chip">
+                {{ w.userName || w.name }}
+              </span>
+            </div>
+            <span v-else>-</span>
           </template>
         </el-table-column>
         <el-table-column prop="predictDuration" label="预计工时（小时）" width="170" align="center">
@@ -523,7 +526,7 @@ const allLength = ref(0);
             <span v-else>-</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作">
+        <el-table-column label="操作" width="120" align="center">
           <template #default="scope">
             <el-button @click="closeTask(scope.row)"
             v-if="scope.row.statusName != '已关闭'"
@@ -717,17 +720,38 @@ const allLength = ref(0);
   padding-top: 4px;
 }
 
-.filter-actions-left {
+.filter-actions-right {
   display: flex;
   gap: 10px;
+  margin-left: auto;
 }
 
 .duration-cell {
   white-space: nowrap;
 }
 
-.filter-actions-left .el-button + .el-button {
+.filter-actions-right .el-button + .el-button {
   margin-left: 0;
+}
+
+/* 承接人列：姓名标签，与任务列表一致 */
+.worker-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.worker-chip {
+  display: inline-block;
+  max-width: 160px;
+  padding: 2px 10px;
+  overflow: hidden;
+  font-size: 12px;
+  color: #1f2329;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--el-color-primary-light-9);
+  border-radius: 999px;
 }
 
 :deep(.el-table) {

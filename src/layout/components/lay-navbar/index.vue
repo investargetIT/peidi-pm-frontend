@@ -7,10 +7,12 @@ import LaySidebarFullScreen from "../lay-sidebar/components/SidebarFullScreen.vu
 import LaySidebarTopCollapse from "../lay-sidebar/components/SidebarTopCollapse.vue";
 import { computed, reactive, ref } from "vue";
 import { useRoute } from "vue-router";
-import { ElMessage } from "element-plus";
+import { ElMessage, ElMessageBox } from "element-plus";
 
 import LogoutBoxRLine from "@iconify-icons/ri/logout-box-r-line";
 import LockIcon from "@iconify-icons/ri/lock-password-line";
+import CheckLine from "@iconify-icons/ri/check-line";
+import CloseLine from "@iconify-icons/ri/close-line";
 import ArrowDownIcon from "@iconify-icons/ri/arrow-down-s-line";
 import Setting from "@iconify-icons/ri/settings-3-line";
 import { emitter } from "@/utils/mitt";
@@ -97,6 +99,17 @@ const handlePasswordUpdate = () => {
   });
 };
 // #endregion
+
+// 退出系统二次确认
+const handleLogout = () => {
+  ElMessageBox.confirm("确定要退出系统吗？", "退出确认", {
+    type: "warning",
+    confirmButtonText: "退出",
+    cancelButtonText: "取消"
+  })
+    .then(() => logout())
+    .catch(() => {});
+};
 </script>
 
 <template>
@@ -139,7 +152,7 @@ const handlePasswordUpdate = () => {
               <IconifyIconOffline :icon="LockIcon" style="margin: 5px" />
               修改密码
             </el-dropdown-item>
-            <el-dropdown-item divided @click="logout">
+            <el-dropdown-item divided @click="handleLogout">
               <IconifyIconOffline
                 :icon="LogoutBoxRLine"
                 style="margin: 5px"
@@ -196,8 +209,14 @@ const handlePasswordUpdate = () => {
       </el-form>
       <template #footer>
         <div class="pwd-footer">
-          <el-button @click="showPasswordDialog = false">取消</el-button>
-          <el-button type="primary" @click="handlePasswordUpdate">确认修改</el-button>
+          <el-button @click="showPasswordDialog = false">
+            <span class="btn-icon"><IconifyIconOffline :icon="CloseLine" /></span>
+            取消
+          </el-button>
+          <el-button type="primary" @click="handlePasswordUpdate">
+            <span class="btn-icon"><IconifyIconOffline :icon="CheckLine" /></span>
+            确认修改
+          </el-button>
         </div>
       </template>
     </el-dialog>
@@ -372,5 +391,15 @@ const handlePasswordUpdate = () => {
 
 .pwd-footer .el-button + .el-button {
   margin-left: 0;
+}
+
+.btn-icon {
+  display: inline-flex;
+  margin-right: 6px;
+
+  svg {
+    width: 15px;
+    height: 15px;
+  }
 }
 </style>

@@ -32,23 +32,24 @@ const { statusName } = defineProps(["statusName"]);
   border-radius: 6px;
 }
 
+/* 单色系：待处理(最浅) → 进行中(中) → 已完成(实)；已关闭用中性灰 */
 .low {
-  color: #0958d9;
-  background-color: #e6f0ff;
+  color: var(--el-color-primary);
+  background-color: var(--el-color-primary-light-9);
 }
 
 .middle {
-  color: #ad6800;
-  background-color: #fff7e6;
+  color: var(--el-color-primary);
+  background-color: var(--el-color-primary-light-7);
+}
+
+.high {
+  color: #fff;
+  background-color: var(--el-color-primary);
 }
 
 .close {
   color: #8c8c8c;
   background-color: #f2f3f5;
-}
-
-.high {
-  color: #389e0d;
-  background-color: #f6ffed;
 }
 </style>

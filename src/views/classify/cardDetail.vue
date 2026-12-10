@@ -38,7 +38,7 @@
         <div class="w-full flex gap-2 items-center">
           <el-button type="primary" v-if="!detail.workers?.length" :disabled="detail.statusName != '待处理'"
             @click="examine">分配任务</el-button>
-          <el-tag v-if="detail.workers?.length" type="success" effect="light" round>已分配</el-tag>
+          <el-tag v-if="detail.workers?.length" type="primary" effect="light" round>已分配</el-tag>
           <el-button :disabled="detail.workers?.length || detail.statusName != '待处理'" @click="close">关闭任务</el-button>
         </div>
       </template>
