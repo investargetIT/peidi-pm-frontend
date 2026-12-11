@@ -427,16 +427,20 @@ const handleChange = (file) => {
 }
 
 const canChangeStatus = (item) => {
-  if (item.id < taskData.value.statusId) {
+  // 以「已保存的状态」为基准判断可选范围：
+  // 若直接用 taskData.statusId，用户把状态选成"已完成"后，选项会立刻互相锁死，
+  // 未保存就再也改不回其他状态，只能关掉弹窗重来。
+  const baseStatusId = taskDataBackup.value?.statusId ?? taskData.value.statusId;
+  if (item.id < baseStatusId) {
     // 通常状态不能回退
     // 退回修改-> 已关闭
-    const canReturnRevisionEdit = taskData.value.statusId === 90 && item.value === '已关闭';
+    const canReturnRevisionEdit = baseStatusId === 90 && item.value === '已关闭';
     // 待审核-> 已完成/已关闭
-    const canPendingReviewEdit = taskData.value.statusId === 91 && (['已完成', '已关闭'].includes(item.value));
+    const canPendingReviewEdit = baseStatusId === 91 && (['已完成', '已关闭'].includes(item.value));
     if (canReturnRevisionEdit || canPendingReviewEdit) return false;
     return true;
   }
-  if (item.id > taskData.value.statusId && [90, 22].includes(taskData.value.statusId)) {
+  if (item.id > baseStatusId && [90, 22].includes(baseStatusId)) {
     // 退回修改时，不能选择待审核
     // 已完成时，均不能修改
     return true;

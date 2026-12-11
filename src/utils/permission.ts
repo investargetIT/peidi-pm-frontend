@@ -1,4 +1,5 @@
 import { getAdminUserEnum } from "../api/pmApi";
+import { getToken } from "./auth";
 // 相关权限的判断
 const isInArr = (val, arr) => {
   const item = arr.find(item => item.userId == val);
@@ -13,30 +14,40 @@ const isCreator = (val, obj) => {
 
 // 判断当前用户是否是超级用户
 export const isSuperAdmin = async () => {
+  // 未登录（还没有 token）时直接返回 false，不请求 adminUser 枚举。
+  // 否则启动阶段的无效请求会被拦截器误判成"登录过期"，把人踢回登录页。
+  try {
+    const tokenInfo: any = getToken();
+    if (!tokenInfo?.accessToken) return false;
+  } catch {
+    return false;
+  }
   return new Promise(async (resolve) => {
-    let ddUserInfo = localStorage.getItem("ddUserInfo");
-    if (ddUserInfo) {
-      ddUserInfo = JSON.parse(ddUserInfo);
-    }
-    let superAdmin:any = [];
-    const res = await getAdminUserEnum();
-    superAdmin = res;
-    let flag = false;
-    console.log('superAdmin',superAdmin[0].id,ddUserInfo?.userid);
-    
-    superAdmin.map(item => {
-      if (item.value == ddUserInfo?.userid) {
-        flag = true;
+    let ddUserInfo: any = localStorage.getItem("ddUserInfo");
+    try {
+      if (ddUserInfo) {
+        ddUserInfo = JSON.parse(ddUserInfo);
       }
-    });
-    resolve(flag);
+      const res = await getAdminUserEnum();
+      const superAdmin: any[] = Array.isArray(res) ? res : [];
+      let flag = false;
+      superAdmin.map(item => {
+        if (item.value == ddUserInfo?.userid) {
+          flag = true;
+        }
+      });
+      resolve(flag);
+    } catch {
+      // 枚举请求失败不阻塞页面，按非超管处理
+      resolve(false);
+    }
   } )
 }
 
 // 当前登陆人是否可以看任务
 export const canViewTask = data => {
   // creator creatorAD contacters contactersad workerIds workerIdsAD
-  let ddUserInfo = localStorage.getItem("ddUserInfo");
+  let ddUserInfo: any = localStorage.getItem("ddUserInfo");
   let userId = ddUserInfo?.userid;
   if (ddUserInfo) {
     ddUserInfo = JSON.parse(ddUserInfo);
@@ -58,7 +69,7 @@ export const canViewTask = data => {
 // 当前登陆人是否可以关闭任务
 export const canCloseTask = data => {
   // creator workerAds
-    let ddUserInfo = localStorage.getItem("ddUserInfo");
+    let ddUserInfo: any = localStorage.getItem("ddUserInfo");
   if (ddUserInfo) {
     ddUserInfo = JSON.parse(ddUserInfo);
   } else {
@@ -77,7 +88,7 @@ export const canCloseTask = data => {
 // 当前登陆人是否可以审核任务
 export const canExamineTask = data => {
   // workerAds
-  let ddUserInfo = localStorage.getItem("ddUserInfo");
+  let ddUserInfo: any = localStorage.getItem("ddUserInfo");
   if (ddUserInfo) {
     ddUserInfo = JSON.parse(ddUserInfo);
   } else {
@@ -103,7 +114,7 @@ export const canExamineTask = data => {
 // 当前登陆人是否可以修改任务状态
 export const canUpdateTaskStatus = data => {
   // worker workerAds
-  let ddUserInfo = localStorage.getItem("ddUserInfo");
+  let ddUserInfo: any = localStorage.getItem("ddUserInfo");
   if (ddUserInfo) {
     ddUserInfo = JSON.parse(ddUserInfo);
   } else {
@@ -122,7 +133,7 @@ export const canUpdateTaskStatus = data => {
 // 是否可以新增任务记录
 export const canAddTaskRecord = data => {
   // worker
-  let ddUserInfo = localStorage.getItem("ddUserInfo");
+  let ddUserInfo: any = localStorage.getItem("ddUserInfo");
   if (ddUserInfo) {
     ddUserInfo = JSON.parse(ddUserInfo);
   } else {
@@ -141,7 +152,7 @@ export const canAddTaskRecord = data => {
 // 是否可以修改任务记录
 export const canUpdateTaskRecord = data => {
   // worker workerAds
-  let ddUserInfo = localStorage.getItem("ddUserInfo");
+  let ddUserInfo: any = localStorage.getItem("ddUserInfo");
   if (ddUserInfo) {
     ddUserInfo = JSON.parse(ddUserInfo);
   } else {
@@ -160,7 +171,7 @@ export const canUpdateTaskRecord = data => {
 // 是否可以修改期望日期
 export const updateExpectData = data => {
   // creator creatorAD
-  let ddUserInfo = localStorage.getItem("ddUserInfo");
+  let ddUserInfo: any = localStorage.getItem("ddUserInfo");
   if (ddUserInfo) {
     ddUserInfo = JSON.parse(ddUserInfo);
   } else {
@@ -180,7 +191,7 @@ export const updateExpectData = data => {
 // 是否可以修改优先级
 export const updatePrivorty = data => {
   //  workerAds
-  let ddUserInfo = localStorage.getItem("ddUserInfo");
+  let ddUserInfo: any = localStorage.getItem("ddUserInfo");
   if (ddUserInfo) {
     ddUserInfo = JSON.parse(ddUserInfo);
   } else {

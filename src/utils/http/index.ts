@@ -154,7 +154,11 @@ class PureHttp {
         // 关闭进度条动画
         NProgress.done();
         if (response?.data?.code === 100100012) {
-          emitter.emit("logout");
+          // 只有"确实带了 Authorization"的请求才视为登录过期；
+          // 未登录/登录过程中发出的无 token 请求（如启动时的枚举请求）不触发登出
+          if ($config?.headers?.Authorization) {
+            emitter.emit("logout");
+          }
           return Promise.reject(new Error("登录过期，请重新登录"));
         }
         // 优先判断post/get等方法是否传入回调，否则执行初始化设置等回调

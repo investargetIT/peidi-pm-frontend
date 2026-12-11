@@ -286,9 +286,11 @@ const tableData = ref([
 const handleTopicClick = row => {
   console.log("row", row);
   if (row.statusName == '已关闭') {
+    message("该任务已关闭,无法查看详情", { type: "warning" });
     return
   }
   if (!row.workers?.length) {
+    message("该任务暂无承接人,无法查看详情", { type: "warning" });
     return
   }
   taskDetailModal.value.taskDetail = row;
@@ -324,7 +326,11 @@ const clear = () => {
 
 
 const updateMyTask = val => {
-  if (val.statusName == '已关闭' || val.statusName == '待处理') {
+  if (val.statusName == '已关闭') {
+    message("该任务已关闭,无法修改", { type: "warning" });
+    return
+  }
+  if (val.statusName == '待处理') {
     return
   }
   taskData.value = val;
