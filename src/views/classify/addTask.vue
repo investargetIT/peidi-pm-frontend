@@ -370,6 +370,7 @@ const resetData = () => {
   })
     .then(() => {
       newTaskData.value = JSON.parse(JSON.stringify(newTaskDataDefault));
+      priorityTouched = false;
       downloadFileName.value = [];
     })
     .catch(() => {});
@@ -534,11 +535,13 @@ const updateTaskFun = async () => {
 };
 let typePri = 0;
 let contentPrii = 0;
+// 用户是否手动选过优先级（个人事务可填）：手动选过就不再被任务类型/工作内容自动覆盖
+let priorityTouched = false;
 const changePri = () => {
   console.log('newTaskData.value.taskTypeId', taskTypeMap.value, newTaskData.value.taskTypeId);
-  
+
   let item = taskTypeMap.value.find(item => item.id == newTaskData.value.taskTypeId)
-  if (item.priorityLevel1Id) {
+  if (item.priorityLevel1Id && !priorityTouched) {
     typePri = Number(item.priorityLevel1Id);
     newTaskData.value.priorityId = Math.max(typePri, contentPrii);
   }
@@ -551,6 +554,8 @@ const isPersonalMatter = () => {
   if (!lv1) return false;
   return lv1.level1 === "个人事务" || Number(lv1.deptId) <= 0;
 };
+// 新建「个人事务」时：优先级 / 等级 / 工时 / 交付时间 / 承接人由本人填写
+const personalNew = computed(() => isNew && isPersonalMatter());
 
 const addNewTask = async () => {
   if (!formRef.value) {
@@ -588,6 +593,27 @@ const addNewTask = async () => {
         // 个人事务：传自己的 dingId 作为 personalMatterUserId
         ...(isPersonalMatter()
           ? { personalMatterUserId: ddUserInfo.userid }
+          : {}),
+        // 新建「个人事务」时，本人填写的优先级/等级/工时/交付时间/承接人一并提交
+        ...(personalNew.value
+          ? {
+              difficulty: newTaskData.value.difficulty || undefined,
+              predictDuration:
+                newTaskData.value.predictDuration === "" ||
+                newTaskData.value.predictDuration === null
+                  ? undefined
+                  : workTimeType.value == "2"
+                    ? Number(newTaskData.value.predictDuration) * 8
+                    : Number(newTaskData.value.predictDuration),
+              endTime: newTaskData.value.endTime || undefined,
+              workerIds: newTaskData.value.workers.length
+                ? newTaskData.value.workers.map(item => ({
+                    userName: item.userName || item.name,
+                    userId: item.emplId || item.userId,
+                    identify: item.identify || "worker"
+                  }))
+                : undefined
+            }
           : {})
       }).then(res => {
         const { code, data } = res;
@@ -595,6 +621,7 @@ const addNewTask = async () => {
           message("新建任务成功", { type: "success" });
           // 必须深拷贝默认值：直接赋同一个对象会把用户后续输入写回默认值，下一次新建会带出上次内容
           newTaskData.value = JSON.parse(JSON.stringify(newTaskDataDefault));
+          priorityTouched = false;
           // 成功后清掉表单校验状态，避免刚提交完就弹出“输入任务描述”等红字
           nextTick(() => formRef.value?.clearValidate());
           if (autoSaveKey) {
@@ -700,13 +727,52 @@ const workTypeChange = (val = false) => {
 
   // 更新 expectEndDate 的提示信息
   taskRules.value.expectEndDate[0].message = isDesignWorkType.value ? "请与设计师沟通确保时间达成一致" : "选择期望完成时间";
+
+  // 个人事务：承接人默认自己（可再调整）；切回普通类型时还原成“负责人填写”的状态
+  if (isNew && ddUserInfo?.userid) {
+    if (isPersonalMatter()) {
+      if (!newTaskData.value.workers.length) {
+        newTaskData.value.workers = [
+          {
+            name: ddUserInfo.name,
+            userName: ddUserInfo.name,
+            emplId: ddUserInfo.userid,
+            userId: ddUserInfo.userid,
+            identify: "worker"
+          }
+        ];
+      }
+    } else {
+      // 切回普通类型：个人事务里手动填过的内容普通新建不会提交，清掉避免误导
+      const hasPersonalInput =
+        priorityTouched ||
+        !!newTaskData.value.difficulty ||
+        (newTaskData.value.predictDuration !== "" &&
+          newTaskData.value.predictDuration !== null) ||
+        !!newTaskData.value.endTime ||
+        newTaskData.value.workers.length > 0;
+      newTaskData.value.workers = [];
+      newTaskData.value.difficulty = "";
+      newTaskData.value.predictDuration = "";
+      newTaskData.value.endTime = "";
+      workTimeType.value = "1";
+      // 优先级恢复为“由任务类型/工作内容带出”
+      priorityTouched = false;
+      newTaskData.value.priorityId = "";
+      contentPrii = 0;
+      if (newTaskData.value.taskTypeId) changePri();
+      if (hasPersonalInput) {
+        message("已切换为普通任务，个人事务填写的内容已还原", { type: "info" });
+      }
+    }
+  }
 };
 const workContentChange = () => {
   let item = workContentList.value.find(item => item.id == newTaskData.value.workContentId)
   // 每次切换工作内容先清空下载按钮，避免选中“无附件”内容后仍残留上一项
   downloadFileName.value = [];
   if (!item) return;
-  if (item.id && item.priority) {
+  if (item.id && item.priority && !priorityTouched) {
     contentPrii = Number(item.priority);
 
     newTaskData.value.priorityId = Math.max(typePri, contentPrii);
@@ -1024,23 +1090,25 @@ watch(
       <el-row :gutter="20">
         <el-col :span="6">
           <el-form-item label="任务优先级" prop="priorityId">
-            <el-select :validate-event="false" :disabled="!isEdit" v-model="newTaskData.priorityId" placeholder="选择任务优先级">
+            <el-select :validate-event="false" :disabled="!isEdit && !personalNew" v-model="newTaskData.priorityId" @change="priorityTouched = true" placeholder="选择任务优先级">
               <el-option v-for="item in priMap" :label="item.value" :value="item.id" />
             </el-select>
             <div v-if="!isEdit" class="field-hint">
               <el-icon><InfoFilled /></el-icon>
-              <span>新建时由任务类型自动带出；分配/编辑时由所属部门负责人调整</span>
+              <span v-if="personalNew">个人事务可自行选择优先级</span>
+              <span v-else>新建时由任务类型自动带出；分配/编辑时由所属部门负责人调整</span>
             </div>
           </el-form-item>
         </el-col>
         <el-col :span="6">
           <el-form-item label="任务等级" prop="difficulty">
-            <el-select :validate-event="false" :disabled="!isEdit" v-model="newTaskData.difficulty" placeholder="选择任务等级">
+            <el-select :validate-event="false" :disabled="!isEdit && !personalNew" v-model="newTaskData.difficulty" placeholder="选择任务等级">
               <el-option v-for="item in [1,2,3,4,5]" :label="item" :value="item" />
             </el-select>
             <div v-if="!isEdit" class="field-hint">
               <el-icon><InfoFilled /></el-icon>
-              <span>由所属部门负责人在分配/编辑时填写</span>
+              <span v-if="personalNew">个人事务可自行选择任务等级</span>
+              <span v-else>由所属部门负责人在分配/编辑时填写</span>
             </div>
           </el-form-item>
         </el-col>
@@ -1054,30 +1122,38 @@ watch(
       <el-row :gutter="20">
         <el-col :span="12">
           <el-form-item label="预估工时" prop="predictDuration">
-            <el-input :disabled="isNew || isMy" type="number" v-model="newTaskData.predictDuration" autocomplete="off">
+            <el-input :disabled="(isNew || isMy) && !personalNew" type="number" v-model="newTaskData.predictDuration" autocomplete="off">
               <template #append>
-                <el-select :validate-event="false" :disabled="isNew || isMy" class="notShowSufix" v-model="workTimeType"
+                <el-select :validate-event="false" :disabled="((isNew || isMy) && !personalNew)" class="notShowSufix" v-model="workTimeType"
                   @change="changeWorkTimeType" placeholder="工时单位" style="width: 115px">
                   <el-option label="小时" value="1" />
                   <el-option label="天" value="2" />
                 </el-select>
               </template>
             </el-input>
-            <div v-if="isNew || isMy" class="field-hint">
+            <div v-if="(isNew || isMy) && !personalNew" class="field-hint">
               <el-icon><InfoFilled /></el-icon>
               <span>由所属部门负责人在分配承接人时填写</span>
+            </div>
+            <div v-else-if="personalNew" class="field-hint">
+              <el-icon><InfoFilled /></el-icon>
+              <span>个人事务可自行填写预估工时</span>
             </div>
           </el-form-item>
         </el-col>
         <el-col :span="12">
           <el-form-item label="交付时间" prop="endTime">
-            <el-date-picker :validate-event="false" class="!w-full" :disabled-date="disabledDate" :disabled="isNew || isMy" format="YYYY/MM/DD"
+            <el-date-picker :validate-event="false" class="!w-full" :disabled-date="disabledDate" :disabled="(isNew || isMy) && !personalNew" format="YYYY/MM/DD"
               value-format="YYYY-MM-DD" v-model="newTaskData.endTime" type="date" placeholder="选择交付时间" />
             <!-- <el-date-picker :validate-event="false" class="!w-full" :disabled-date="disabledDate" :disabled="isEdit"
               v-model="newTaskData.endTime" type="date" placeholder="选择交付时间" /> -->
-            <div v-if="isNew || isMy" class="field-hint">
+            <div v-if="(isNew || isMy) && !personalNew" class="field-hint">
               <el-icon><InfoFilled /></el-icon>
               <span>由所属部门负责人在分配承接人时填写</span>
+            </div>
+            <div v-else-if="personalNew" class="field-hint">
+              <el-icon><InfoFilled /></el-icon>
+              <span>个人事务可自行填写交付时间</span>
             </div>
           </el-form-item>
         </el-col>
@@ -1101,18 +1177,22 @@ watch(
         </div>
       </el-form-item>
       <el-form-item label="承接人" prop="workers">
-        <div class="person-field" :class="{ 'is-empty': !newTaskData.workers.length, 'is-disabled': isNew || isMy }">
+        <div class="person-field" :class="{ 'is-empty': !newTaskData.workers.length, 'is-disabled': (isNew || isMy) && !personalNew }">
           <span v-for="(item, index) in newTaskData.workers" :key="item.emplId || item.name" class="person-chip">
             <el-avatar :size="22" :src="personAvatar(item)">{{ (item.name || '').slice(-2) }}</el-avatar>
             <span class="person-chip-name">{{ item.name }}</span>
-            <el-icon v-if="!isNew && !isMy" class="person-chip-close" @click="delteHelper(index)"><Close /></el-icon>
+            <el-icon v-if="(!isNew && !isMy) || personalNew" class="person-chip-close" @click="delteHelper(index)"><Close /></el-icon>
           </span>
           <span v-if="!newTaskData.workers.length" class="person-placeholder">
-            {{ (isNew || isMy) ? '新建任务后由所属部门负责人分配承接人' : '请选择承接人' }}
+            {{ ((isNew || isMy) && !personalNew) ? '新建任务后由所属部门负责人分配承接人' : '请选择承接人' }}
           </span>
-          <el-button class="person-add" :disabled="isNew || isMy" text circle @click="openWorkers">
+          <el-button class="person-add" :disabled="(isNew || isMy) && !personalNew" text circle @click="openWorkers">
             <el-icon><Plus /></el-icon>
           </el-button>
+        </div>
+        <div v-if="personalNew" class="field-hint">
+          <el-icon><InfoFilled /></el-icon>
+          <span>个人事务默认承接人为本人，可自行调整</span>
         </div>
       </el-form-item>
       <div class="section-title">描述与附件</div>

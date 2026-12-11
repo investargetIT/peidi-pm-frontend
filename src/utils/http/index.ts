@@ -154,9 +154,16 @@ class PureHttp {
         // 关闭进度条动画
         NProgress.done();
         if (response?.data?.code === 100100012) {
-          // 只有"确实带了 Authorization"的请求才视为登录过期；
-          // 未登录/登录过程中发出的无 token 请求（如启动时的枚举请求）不触发登出
-          if ($config?.headers?.Authorization) {
+          // 什么时候才算“登录过期”？
+          // 1) 请求确实带了 Authorization / 本地有 token → 过期，触发登出（钉钉/SSO 会自动重新登录）
+          // 2) 完全没 token：只有发生在登录页（登录流程中）才忽略，避免登录过程被踢回去；
+          //    其它业务页面仍视为会话丢失，触发登出自动登录
+          const hasToken = !!getToken()?.accessToken;
+          const hasAuth = !!$config?.headers?.Authorization;
+          const path = router.currentRoute.value.path || "";
+          // 登录页、或应用刚启动还是根路径（路由尚未跳转）时，无 token 请求不触发登出
+          const isLoginPage = path === "/" || path.startsWith("/login");
+          if (hasAuth || hasToken || !isLoginPage) {
             emitter.emit("logout");
           }
           return Promise.reject(new Error("登录过期，请重新登录"));
