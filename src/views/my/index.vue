@@ -24,7 +24,7 @@ import {
   updateTask
 } from "../../api/pmApi";
 import axios from "axios";
-import { extractInfo } from "../classify/utils";
+import { extractInfo, isExternalTask } from "../classify/utils";
 import AddTask from "../classify/addTask.vue";
 import {
   ElDialog,
@@ -35,9 +35,10 @@ import {
   ElTable,
   ElTableColumn,
   ElButton,
+  ElMessageBox,
   dayjs
 } from "element-plus";
-import { updateExpectData, isSuperAdmin } from "../../utils/permission";
+import { updateExpectData, canUpdateTaskStatus, isSuperAdmin } from "../../utils/permission";
 import Level from "../../components/Common/level.vue";
 import TaskStatus from "../../components/Common/taskStatus.vue";
 import { useRoute } from 'vue-router'
@@ -331,6 +332,12 @@ const updateMyTask = val => {
     return
   }
   if (val.statusName == '待处理') {
+    message(
+      val.workers?.length
+        ? "该任务待处理,暂不能修改"
+        : "该任务待处理,暂无承接人,无法修改",
+      { type: "warning" }
+    );
     return
   }
   taskData.value = val;
@@ -376,9 +383,22 @@ const updateCommunicate = () => {
 
   let updateContent = `${dayjs(Date.now()).format("YYYY/MM/DD")}:从${beforeexpectEndDate}改为${dayjs(updateCommunicateData.value.expectEndDate).format("YYYY/MM/DD")}(by${ddUserInfo.name})`;
   // 如果当前期望时间 大=于 endTime 就可以变成待处理了
+  // 接口按 workerIds 重建承接人：必须回传，否则承接人被清空、任务从「我的」消失；
+  // 本页 workerAds 是前端派生的，真实行必带 identify，过滤掉派生行
+  const workerIds = (updateCommunicateData.value.workers || []).map(item => ({
+    ...item,
+    userName: item.userName || item.name,
+    userId: item.emplId || item.userId,
+    identify: isExternalTask(item.userId) ? "worker_ex" : "worker"
+  }));
+  const realWorkerAds = (updateCommunicateData.value.workerAds || []).filter(
+    w => w && w.userId && w.identify
+  );
 
   updateTask({
     ...updateCommunicateData.value,
+    workerIds,
+    workerAds: realWorkerAds.length ? realWorkerAds : undefined,
     updateContent,
     expectEndDate: dayjs(updateCommunicateData.value.expectEndDate).format(
       "YYYY-MM-DD"
@@ -413,6 +433,41 @@ const closeTask = (val) => {
   closeModalShow.value = true;
   closeData.value = JSON.parse(JSON.stringify(val));
 }
+
+// 一键完成：把任务状态置为已完成（statusId=22），带二次确认
+const completeTask = val => {
+  ElMessageBox.confirm(
+    `确定将任务「${val.title}」标记为已完成吗？`,
+    "完成确认",
+    { type: "warning", confirmButtonText: "标记完成", cancelButtonText: "取消" }
+  )
+    .then(() => {
+      // 注意：不能直接 {...val} 回传。
+      // 本页的 workerAds 是前端根据工作类型派生覆盖的，回传会把真实负责人覆盖成 null；
+      // 且接口按 workerIds 重建承接人，不带 workerIds 会清空承接人，导致员工"我的"里再也查不到该任务。
+      const payload: any = JSON.parse(JSON.stringify(val));
+      delete payload.workerAds;
+      payload.statusId = 22;
+      payload.workers = (payload.workers || []).map(item => ({
+        ...item,
+        userName: item.userName || item.name,
+        userId: item.emplId || item.userId,
+        identify: isExternalTask(item.userId) ? "worker_ex" : "worker"
+      }));
+      payload.workerIds = payload.workers;
+      payload.updateUser = { userName: ddUserInfo.name, userId: ddUserInfo.userid };
+      updateTask(payload).then(res => {
+        const { code, msg } = res;
+        if (code == 200) {
+          message("任务已完成", { type: "success" });
+          getCurrentPage();
+        } else {
+          message("操作失败" + (msg ? `：${msg}` : ""), { type: "error" });
+        }
+      });
+    })
+    .catch(() => {});
+};
 
 const allLength = ref(0);
 </script>
@@ -545,13 +600,20 @@ const allLength = ref(0);
             <span v-else>-</span>
           </template>
         </el-table-column>
-        <el-table-column fixed="right" label="快捷操作" width="180" align="center">
+        <el-table-column fixed="right" label="快捷操作" width="180">
           <template #default="scope">
+            <div class="flex op-btns">
+            <el-button size="small" @click="completeTask(scope.row)"
+              v-if="scope.row.statusName != '已完成' && scope.row.statusName != '已关闭' && scope.row.workers?.length"
+              :disabled="!isSuperAdminUser && (!canUpdateTaskStatus(scope.row) || scope.row.statusName == '待审核')">
+              完成
+            </el-button>
             <el-button size="small" @click="closeTask(scope.row)"
             v-if="scope.row.statusName != '已关闭'"
               :disabled="!isSuperAdminUser && ((scope.row.statusName != '待处理' && scope.row.statusName != '退回修改') || (scope.row.workers?.length && scope.row.predictDuration))">
               关闭
             </el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -695,6 +757,19 @@ const allLength = ref(0);
   &:hover {
     text-decoration: underline;
   }
+}
+
+/* 快捷操作：和任务列表一致，按钮右对齐 */
+.op-btns {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  width: 100%;
+}
+
+.op-btns .el-button + .el-button {
+  margin-left: 0;
 }
 
 .box-card {

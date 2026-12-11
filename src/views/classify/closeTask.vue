@@ -32,6 +32,7 @@ import {
 } from "../../api/pmApi";
 import dayjs from 'dayjs';
 import { message } from "@/utils/message";
+import { isExternalTask } from "./utils";
 const dialogVisible = defineModel('closeModalShow');
 
 const { closeData } = defineProps(['closeData']);
@@ -90,10 +91,17 @@ const submitForm = () => {
       }).then(res => {
         const { code, data } = res;
         if (code == 200) {
-          updateTask({
-            ...closeData,
-            statusId : 70
-          })
+          // 带上 workerIds：接口按 workerIds 重建承接人，缺失会被清空
+          const payload = JSON.parse(JSON.stringify(closeData));
+          payload.workers = (payload.workers || []).map(item => ({
+            ...item,
+            userName: item.userName || item.name,
+            userId: item.emplId || item.userId,
+            identify: isExternalTask(item.userId) ? 'worker_ex' : 'worker'
+          }));
+          payload.workerIds = payload.workers;
+          payload.statusId = 70;
+          updateTask(payload)
           .then(res => {
             const { code , data } = res;
             if (code == 200) {

@@ -459,20 +459,28 @@ const taskRules = ref({
 const formRef = ref(null);
 const workTimeType = ref('1');
 const changeWorkTimeType = (val) => {
-  if (val == '1') {
-    newTaskData.value.predictDuration = 0;
-  } else {
-    newTaskData.value.predictDuration = 0;
-  }
+  // 切换单位时按总工时换算，避免把已填好的工时直接清零
+  const current = Number(newTaskData.value.predictDuration) || 0;
+  if (!current) return;
+  newTaskData.value.predictDuration =
+    val == '2'
+      ? Number((current / 8).toFixed(2))   // 小时 → 天
+      : Number((current * 8).toFixed(2));  // 天 → 小时
 }
 const updateTaskFun = async () => {
   
   if (!formRef.value) {
     return;
   }
-  // 如果预计工时是0，那么不允许提交
-  if (newTaskData.value.predictDuration == 0) {
+  // 如果预计工时是0，那么不允许提交（仅在校验该字段的模式下）
+  if (isEdit && newTaskData.value.predictDuration == 0) {
     message("预计工时不能为0", { type: "error" });
+    return;
+  }
+  if (hasUnavailableAttachment(newTaskData.value.attachments)) {
+    message("附件还没上传完成或上传失败，请稍后再提交或先删除失败的附件", {
+      type: "warning"
+    });
     return;
   }
   await formRef.value.validate((valid, fields) => {
@@ -548,6 +556,12 @@ const addNewTask = async () => {
   if (!formRef.value) {
     return;
   }
+  if (hasUnavailableAttachment(newTaskData.value.attachments)) {
+    message("附件还没上传完成或上传失败，请稍后再提交或先删除失败的附件", {
+      type: "warning"
+    });
+    return;
+  }
   await formRef.value.validate((valid, fields) => {
     if (valid) {
       const loadingInstance1 = ElLoading.service({
@@ -579,7 +593,10 @@ const addNewTask = async () => {
         const { code, data } = res;
         if (code == 200) {
           message("新建任务成功", { type: "success" });
-          newTaskData.value = newTaskDataDefault;
+          // 必须深拷贝默认值：直接赋同一个对象会把用户后续输入写回默认值，下一次新建会带出上次内容
+          newTaskData.value = JSON.parse(JSON.stringify(newTaskDataDefault));
+          // 成功后清掉表单校验状态，避免刚提交完就弹出“输入任务描述”等红字
+          nextTick(() => formRef.value?.clearValidate());
           if (autoSaveKey) {
             localStorage.removeItem(autoSaveKey);
           }
@@ -743,16 +760,24 @@ const uploadSuccess = res => {
 
 const getFileName = arr => {
   let names = [];
-  arr.map(item => {
-    if (item.response.success) {
-      names.push(item.raw.name);
+  (arr || []).map(item => {
+    // 上传未完成/失败时 item.response 可能为空，不能直接取 .success
+    const name = item?.raw?.name || item?.name;
+    if (!name) return;
+    if (item?.response?.success) {
+      names.push(name);
     }
-    if (!item.response.success && item.response?.error?.code == 414) {
-      names.push(item.raw.name);
+    if (!item?.response?.success && item?.response?.error?.code == 414) {
+      names.push(name);
     }
   });
   return names;
 };
+// 附件是否还有“没传完 / 传失败”的（避免提交时卡死或静默丢文件）
+const hasUnavailableAttachment = arr =>
+  (arr || []).some(
+    item => !(item?.response?.success || item?.response?.error?.code == 414)
+  );
 
 const loading = ref(false);
 const beforeUpload = (file) => {

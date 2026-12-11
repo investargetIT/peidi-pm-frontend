@@ -211,7 +211,8 @@
     <template #footer>
       <div class="detail-footer">
         <span v-if="canEdit" class="footer-hint">
-          工时 / 交付时间 / 描述 / 状态 / 承接人 / 附件 / 链接 修改后，请点「保存修改」生效
+          <template v-if="isFullEditor">工时 / 交付时间 / 描述 / 状态 / 承接人 / 附件 / 链接 修改后，请点「保存修改」生效</template>
+          <template v-else>状态 / 附件 / 链接 修改后，请点「保存修改」生效；工作记录增删改即时生效</template>
         </span>
         <div class="footer-btns">
           <el-button @click="close">关闭</el-button>
@@ -338,11 +339,6 @@ const disabledDate = (time) => {
 const deleteHoster = index => {
   // 如果有审核权限或者是超级管理员，那么可以删除
   if (!(canExamineTask(taskData.value) || isSuperAdminUser.value)) return;
-  // 承接人不能为空：最后一个人不允许移除
-  if (taskData.value.workers.length <= 1) {
-    message("承接人不能为空", { type: "error" });
-    return;
-  }
   const item = taskData.value.workers[index];
   const name = item?.userName || item?.name || "";
   ElMessageBox.confirm(
@@ -503,16 +499,24 @@ const uploadSuccess = res => {
 
 const getFileName = arr => {
   let names = [];
-  arr.map(item => {
-    if (item.response.success) {
-      names.push(item.raw.name);
+  (arr || []).map(item => {
+    // 上传未完成/失败时 item.response 可能为空，不能直接取 .success
+    const name = item?.raw?.name || item?.name;
+    if (!name) return;
+    if (item?.response?.success) {
+      names.push(name);
     }
-    if (!item.response.success && item.response?.error?.code == 414) {
-      names.push(item.raw.name);
+    if (!item?.response?.success && item?.response?.error?.code == 414) {
+      names.push(name);
     }
   });
   return names;
 };
+// 附件是否还有“没传完 / 传失败”的
+const hasUnavailableAttachment = arr =>
+  (arr || []).some(
+    item => !(item?.response?.success || item?.response?.error?.code == 414)
+  );
 
 const { taskDetail } = defineProps({
   isVisible: {
@@ -536,6 +540,19 @@ const taskDataBackup = ref({});
 const ready = ref(false);
 const dirty = ref(false);
 const canEdit = computed(() => {
+  const d = taskData.value;
+  if (!d?.contacters) return false;
+  // 承接人（员工）可以改状态 / 附件 / 链接，同样需要「保存修改」按钮；
+  // 否则员工改了状态却没有入口落库
+  return !!(
+    canExamineTask(d) ||
+    isSuperAdminUser.value ||
+    updateExpectData(d) ||
+    canUpdateTaskStatus(d)
+  );
+});
+// 是否可以编辑工时/交付时间/描述等"负责人级"字段（用于底部提示文案区分）
+const isFullEditor = computed(() => {
   const d = taskData.value;
   if (!d?.contacters) return false;
   return !!(canExamineTask(d) || isSuperAdminUser.value || updateExpectData(d));
@@ -630,11 +647,21 @@ const taskForm = ref({
 
 const saving = ref(false);
 const saveTask = () => {
-  if (
-    taskData.value.predictDuration !== null &&
-    (!taskData.value.predictDuration || taskData.value.predictDuration <= 0)
-  ) {
-    message("预估工时不能为空或小于等于0", { type: "warning" });
+  // 只有能编辑工时的角色（负责人/超管）才校验工时；
+  // 普通员工工时输入框是禁用的，不能因为历史数据为空而卡住保存
+  if (canExamineTask(taskData.value) || isSuperAdminUser.value) {
+    if (
+      taskData.value.predictDuration !== null &&
+      (!taskData.value.predictDuration || taskData.value.predictDuration <= 0)
+    ) {
+      message("预估工时不能为空或小于等于0", { type: "warning" });
+      return;
+    }
+  }
+  if (hasUnavailableAttachment(taskData.value.attachments)) {
+    message("附件还没上传完成或上传失败，请稍后再提交或先删除失败的附件", {
+      type: "warning"
+    });
     return;
   }
   saving.value = true;

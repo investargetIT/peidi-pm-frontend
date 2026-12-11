@@ -15,6 +15,7 @@ import { initDingH5RemoteDebug } from "dingtalk-h5-remote-debug";
 import AddTask from "./addTask.vue";
 import TaskDetailModal from "./TaskDetailModal.vue";
 import { message } from "@/utils/message";
+import { ElMessageBox } from "element-plus";
 import {
   getTaskPage,
   getPriorty,
@@ -28,8 +29,8 @@ import {
   getTaskUnassigned
 } from "../../api/pmApi";
 import axios from "axios";
-import { extractInfo, extractEmplId } from "./utils";
-import { canExamineTask, canCloseTask, isSuperAdmin } from "../../utils/permission";
+import { extractInfo, extractEmplId, isExternalTask } from "./utils";
+import { canExamineTask, canCloseTask, canUpdateTaskStatus, isSuperAdmin } from "../../utils/permission";
 import Level from "../../components/Common/level.vue";
 import TaskStatus from "../../components/Common/taskStatus.vue";
 import { useRouter, useRoute } from "vue-router";
@@ -73,6 +74,42 @@ const closeTask = (val) => {
   //   }
   // })
 }
+// 一键完成：把任务状态置为已完成（statusId=22），带二次确认
+const completeTask = val => {
+  ElMessageBox.confirm(
+    `确定将任务「${val.title}」标记为已完成吗？`,
+    "完成确认",
+    { type: "warning", confirmButtonText: "标记完成", cancelButtonText: "取消" }
+  )
+    .then(() => {
+      // 不能直接 {...val} 回传：接口按 workerIds 重建承接人，
+      // 不传 workerIds 会把承接人清空，任务会从承接人「我的」列表里消失
+      const payload: any = JSON.parse(JSON.stringify(val));
+      // 过滤掉前端派生的伪 workerAds（真实负责人行必带 identify）
+      payload.workerAds = (payload.workerAds || []).filter(w => w && w.userId && w.identify);
+      if (!payload.workerAds.length) delete payload.workerAds;
+      payload.statusId = 22;
+      payload.workers = (payload.workers || []).map(item => ({
+        ...item,
+        userName: item.userName || item.name,
+        userId: item.emplId || item.userId,
+        identify: isExternalTask(item.userId) ? "worker_ex" : "worker"
+      }));
+      payload.workerIds = payload.workers;
+      payload.updateUser = { userName: ddUserInfo.name, userId: ddUserInfo.userid };
+      updateTask(payload).then(res => {
+        const { code, msg } = res;
+        if (code == 200) {
+          message("任务已完成", { type: "success" });
+          getCurrentPage();
+          getTaskUnassignedFun();
+        } else {
+          message("操作失败" + (msg ? `：${msg}` : ""), { type: "error" });
+        }
+      });
+    })
+    .catch(() => {});
+};
 // 获取白名单用户
 const adminUser = ref([]);
 // 判断当前钉钉用户是否是管理员
@@ -836,7 +873,7 @@ const exportDialogClose = () => {
             <span v-else>-</span>
           </template>
         </el-table-column>
-        <el-table-column fixed="right" prop="endDate" label="快捷操作" width="160">
+        <el-table-column fixed="right" prop="endDate" label="快捷操作" width="210">
           <template #header="{ column }">
             <el-tooltip :content="column.label" placement="top" :show-after="150">
               <span class="th-title">{{ column.label }}</span>
@@ -845,7 +882,7 @@ const exportDialogClose = () => {
           <template #default="scope">
             <div class="flex op-btns">
               <el-button size="small"
-                v-if="!scope.row.workers?.length && !scope.row.predictDuration && scope.row.statusName != '已关闭'"
+                v-if="!scope.row.workers?.length && scope.row.statusName != '已完成' && scope.row.statusName != '已关闭'"
                 type="primary"
                 :disabled="!isSuperAdminUser &&(!canExamineTask(scope.row) || scope.row.statusName == '已关闭')"
                 @click="updateTaskFun(scope.row)">分配</el-button>
@@ -853,6 +890,11 @@ const exportDialogClose = () => {
                 已分配
               </el-tag>
 
+              <el-button size="small" @click="completeTask(scope.row)"
+                v-if="scope.row.statusName != '已完成' && scope.row.statusName != '已关闭' && scope.row.workers?.length"
+                :disabled="!isSuperAdminUser && (!canUpdateTaskStatus(scope.row) || scope.row.statusName == '待审核')">
+                完成
+              </el-button>
               <el-button size="small" @click="closeTask(scope.row)" v-if="scope.row.statusName != '已关闭'"
                 :disabled="!isSuperAdminUser && (scope.row.statusName != '待处理' || !(canCloseTask(scope.row)) || (scope.row.workers?.length && scope.row.predictDuration))">
                 关闭
