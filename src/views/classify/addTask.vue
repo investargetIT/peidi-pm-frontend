@@ -798,7 +798,7 @@ const workTypeChange = (val = false) => {
       contentPrii = 0;
       if (newTaskData.value.taskTypeId) changePri();
       if (hasPersonalInput) {
-        message("已切换为普通任务，个人事务填写的内容已还原", { type: "info" });
+        message("已切换为普通任务，公共类型填写的内容已还原", { type: "info" });
       }
     }
   }
@@ -994,7 +994,7 @@ const onPersonPickerConfirm = (users: any[]) => {
     }
     // 个人事务负责人只收钉钉 userid（dingId），未绑定钉钉的员工不可选
     if (!u.hasDing) {
-      message("该员工未绑定钉钉，不能作为个人事务负责人", { type: "warning" });
+      message("该员工未绑定钉钉，不能作为负责人", { type: "warning" });
       return;
     }
     newTaskData.value.personalMatterUser = {
@@ -1159,7 +1159,7 @@ watch(
             </el-select>
             <div v-if="!isEdit" class="field-hint">
               <el-icon><InfoFilled /></el-icon>
-              <span v-if="personalNew">个人事务可自行选择优先级</span>
+              <span v-if="personalNew">公共类型可自行选择优先级</span>
               <span v-else>新建时由任务类型自动带出；分配/编辑时由所属部门负责人调整</span>
             </div>
           </el-form-item>
@@ -1171,7 +1171,7 @@ watch(
             </el-select>
             <div v-if="!isEdit" class="field-hint">
               <el-icon><InfoFilled /></el-icon>
-              <span v-if="personalNew">个人事务可自行选择任务等级</span>
+              <span v-if="personalNew">公共类型可自行选择任务等级</span>
               <span v-else>由所属部门负责人在分配/编辑时填写</span>
             </div>
           </el-form-item>
@@ -1201,7 +1201,7 @@ watch(
             </div>
             <div v-else-if="personalNew" class="field-hint">
               <el-icon><InfoFilled /></el-icon>
-              <span>个人事务可自行填写预估工时</span>
+              <span>公共类型可自行填写预估工时</span>
             </div>
           </el-form-item>
         </el-col>
@@ -1217,7 +1217,7 @@ watch(
             </div>
             <div v-else-if="personalNew" class="field-hint">
               <el-icon><InfoFilled /></el-icon>
-              <span>个人事务可自行填写交付时间</span>
+              <span>公共类型可自行填写交付时间</span>
             </div>
           </el-form-item>
         </el-col>
@@ -1256,7 +1256,7 @@ watch(
         </div>
         <div v-if="personalNew" class="field-hint">
           <el-icon><InfoFilled /></el-icon>
-          <span>个人事务默认承接人为本人，可自行调整</span>
+          <span>公共类型默认承接人为本人，可自行调整</span>
         </div>
       </el-form-item>
       <el-form-item v-if="personalNew" label="负责人">
@@ -1277,7 +1277,7 @@ watch(
         </div>
         <div class="field-hint">
           <el-icon><InfoFilled /></el-icon>
-          <span>个人事务负责人默认为本人，可从佩蒂智创组织树选择；未绑定钉钉的员工不可选</span>
+          <span>负责人默认为本人，可从佩蒂智创组织树选择；未绑定钉钉的员工不可选</span>
         </div>
       </el-form-item>
       <div class="section-title">描述与附件</div>
