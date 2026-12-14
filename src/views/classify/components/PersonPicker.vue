@@ -8,8 +8,10 @@ import DefaultAvatar from "@/assets/user.jpg";
 
 export interface PickerUser {
   name: string;
-  /** 钉钉 userid，任务系统作为 userId/emplId 使用 */
+  /** 任务系统人员 id：有钉钉时为 dingId，未绑钉钉时为内部 id */
   emplId: string;
+  /** 是否绑定了钉钉（个人事务负责人只允许选已绑定的） */
+  hasDing?: boolean;
   avatar?: string;
 }
 
@@ -17,6 +19,8 @@ const props = defineProps<{
   modelValue: boolean;
   title?: string;
   selected?: PickerUser[];
+  /** 单选模式（个人事务负责人等） */
+  single?: boolean;
 }>();
 const emit = defineEmits<{
   (e: "update:modelValue", v: boolean): void;
@@ -49,6 +53,7 @@ function empNode(r: any) {
     id: `emp_${id}`,
     label: r.fullName,
     emplId: id,
+    hasDing: !!r.dingId,
     avatar: r.avatarUrl || "",
     isEmp: true
   };
@@ -109,13 +114,30 @@ async function loadData() {
     );
     treeData.value = buildTree(depts, emps);
     await nextTick();
-    treeRef.value?.setCheckedKeys(defaultChecked.value);
+    if (props.single) {
+      // 单选模式：回显已选人员
+      const cur = (props.selected || [])[0];
+      singlePicked.value = null;
+      treeRef.value?.setCurrentKey(
+        cur?.emplId ? `emp_${cur.emplId}` : undefined
+      );
+    } else {
+      treeRef.value?.setCheckedKeys(defaultChecked.value);
+    }
   } catch (e) {
     console.error(e);
     message("加载员工列表失败，请稍后重试", { type: "error" });
   } finally {
     loading.value = false;
   }
+}
+
+/** 单选模式：点节点即选中（仅员工节点） */
+const singlePicked = ref<any>(null);
+function onNodeClick(data: any) {
+  if (!props.single) return;
+  if (!data?.isEmp) return;
+  singlePicked.value = data;
 }
 
 function filterNode(value: string, data: any) {
@@ -137,10 +159,31 @@ watch(
 );
 
 function confirm() {
+  if (props.single) {
+    const n = singlePicked.value;
+    const users: PickerUser[] = n?.isEmp
+      ? [
+          {
+            name: n.label,
+            emplId: n.emplId,
+            hasDing: !!n.hasDing,
+            avatar: n.avatar
+          }
+        ]
+      : [];
+    emit("confirm", users);
+    visible.value = false;
+    return;
+  }
   const nodes = treeRef.value?.getCheckedNodes?.() || [];
   const users: PickerUser[] = nodes
     .filter((n: any) => n.isEmp)
-    .map((n: any) => ({ name: n.label, emplId: n.emplId, avatar: n.avatar }));
+    .map((n: any) => ({
+      name: n.label,
+      emplId: n.emplId,
+      hasDing: !!n.hasDing,
+      avatar: n.avatar
+    }));
   emit("confirm", users);
   visible.value = false;
 }
@@ -168,12 +211,14 @@ function confirm() {
       <el-tree
         ref="treeRef"
         :data="treeData"
-        show-checkbox
+        :show-checkbox="!single"
+        :highlight-current="single"
         node-key="id"
         default-expand-all
         :filter-node-method="filterNode"
         :props="{ label: 'label', children: 'children' }"
         empty-text="暂无人员"
+        @node-click="onNodeClick"
       >
         <template #default="{ data }">
           <span class="picker-node">

@@ -369,7 +369,9 @@ const newTaskDataDefault = {
   endTime: "",
   // 附件上传
   attachments: [],
-  links: []
+  links: [],
+  // 个人事务负责人（personalMatterUserId 对应的用户，仅个人事务使用）
+  personalMatterUser: null
 };
 const newTaskData = ref(JSON.parse(JSON.stringify(newTaskDataDefault)));
 
@@ -567,15 +569,9 @@ const isPersonalMatter = () => {
 };
 // 新建「个人事务」时：优先级 / 等级 / 工时 / 交付时间 / 承接人由本人填写
 const personalNew = computed(() => isNew && isPersonalMatter());
-// 个人事务归属人：只认钉钉 userid（dingId）；外包 / 未绑钉钉的人传 null，不用内部 id
-const getPersonalMatterUserId = () => {
-  try {
-    const check = JSON.parse(localStorage.getItem("user-check-info") || "{}");
-    return check?.dingId || null;
-  } catch {
-    return null;
-  }
-};
+// 个人事务负责人：从组织树选择的用户；只传钉钉 userid，无 dingId 传 null
+const getPersonalMatterUserId = () =>
+  newTaskData.value.personalMatterUser?.dingId || null;
 
 const addNewTask = async () => {
   if (!formRef.value) {
@@ -762,6 +758,25 @@ const workTypeChange = (val = false) => {
           }
         ];
       }
+      // 个人事务负责人默认自己（仅当自己绑定了钉钉）；可再通过组织树调整
+      if (!newTaskData.value.personalMatterUser) {
+        let ownDingId = "";
+        try {
+          ownDingId =
+            JSON.parse(localStorage.getItem("user-check-info") || "{}")
+              ?.dingId || "";
+        } catch {
+          ownDingId = "";
+        }
+        if (ownDingId) {
+          newTaskData.value.personalMatterUser = {
+            name: ddUserInfo.name,
+            emplId: ownDingId,
+            dingId: ownDingId,
+            hasDing: true
+          };
+        }
+      }
     } else {
       // 切回普通类型：个人事务里手动填过的内容普通新建不会提交，清掉避免误导
       const hasPersonalInput =
@@ -775,6 +790,7 @@ const workTypeChange = (val = false) => {
       newTaskData.value.difficulty = "";
       newTaskData.value.predictDuration = "";
       newTaskData.value.endTime = "";
+      newTaskData.value.personalMatterUser = null;
       workTimeType.value = "1";
       // 优先级恢复为“由任务类型/工作内容带出”
       priorityTouched = false;
@@ -946,12 +962,20 @@ const workerDetailModalRefresh = (data) => {
 // #region 非钉钉环境的人员选择（佩蒂智创组织树）
 const isDingTalk = navigator.userAgent.includes("DingTalk");
 const personPickerVisible = ref(false);
-const personPickerType = ref<"contacters" | "workers">("contacters");
-const openPersonPicker = (type: "contacters" | "workers") => {
+const personPickerType = ref<"contacters" | "workers" | "personalMatterUser">(
+  "contacters"
+);
+const openPersonPicker = (
+  type: "contacters" | "workers" | "personalMatterUser"
+) => {
   personPickerType.value = type;
   personPickerVisible.value = true;
 };
 const personPickerSelected = computed(() => {
+  if (personPickerType.value === "personalMatterUser") {
+    const u = newTaskData.value.personalMatterUser;
+    return u ? [{ name: u.name, emplId: u.emplId }] : [];
+  }
   const list =
     personPickerType.value === "contacters"
       ? newTaskData.value.contacters
@@ -962,6 +986,26 @@ const personPickerSelected = computed(() => {
   }));
 });
 const onPersonPickerConfirm = (users: any[]) => {
+  if (personPickerType.value === "personalMatterUser") {
+    const u = users[0];
+    if (!u) {
+      newTaskData.value.personalMatterUser = null;
+      return;
+    }
+    // 个人事务负责人只收钉钉 userid（dingId），未绑定钉钉的员工不可选
+    if (!u.hasDing) {
+      message("该员工未绑定钉钉，不能作为个人事务负责人", { type: "warning" });
+      return;
+    }
+    newTaskData.value.personalMatterUser = {
+      name: u.name,
+      emplId: u.emplId,
+      dingId: u.emplId,
+      hasDing: true,
+      avatar: u.avatar || ""
+    };
+    return;
+  }
   const mapped = users.map(u => ({
     name: u.name,
     emplId: u.emplId,
@@ -1215,6 +1259,27 @@ watch(
           <span>个人事务默认承接人为本人，可自行调整</span>
         </div>
       </el-form-item>
+      <el-form-item v-if="personalNew" label="负责人">
+        <div class="person-field" :class="{ 'is-empty': !newTaskData.personalMatterUser }">
+          <span v-if="newTaskData.personalMatterUser" class="person-chip">
+            <el-avatar :size="22" :src="personAvatar(newTaskData.personalMatterUser)">
+              {{ (newTaskData.personalMatterUser.name || '').slice(-2) }}
+            </el-avatar>
+            <span class="person-chip-name">{{ newTaskData.personalMatterUser.name }}</span>
+            <el-icon class="person-chip-close" @click="newTaskData.personalMatterUser = null">
+              <Close />
+            </el-icon>
+          </span>
+          <span v-else class="person-placeholder">请选择负责人</span>
+          <el-button class="person-add" text circle @click="openPersonPicker('personalMatterUser')">
+            <el-icon><Plus /></el-icon>
+          </el-button>
+        </div>
+        <div class="field-hint">
+          <el-icon><InfoFilled /></el-icon>
+          <span>个人事务负责人默认为本人，可从佩蒂智创组织树选择；未绑定钉钉的员工不可选</span>
+        </div>
+      </el-form-item>
       <div class="section-title">描述与附件</div>
       <el-form-item label="任务描述" prop="description">
         <el-input :disabled="isEdit" type="textarea" :rows="3" resize="vertical" placeholder="补充任务背景、交付要求等"
@@ -1268,7 +1333,14 @@ watch(
     </div>
     <PersonPicker
       v-model="personPickerVisible"
-      :title="personPickerType === 'contacters' ? '选择需求发起人' : '选择承接人'"
+      :title="
+        personPickerType === 'contacters'
+          ? '选择需求发起人'
+          : personPickerType === 'personalMatterUser'
+            ? '选择负责人'
+            : '选择承接人'
+      "
+      :single="personPickerType === 'personalMatterUser'"
       :selected="personPickerSelected"
       @confirm="onPersonPickerConfirm"
     />
