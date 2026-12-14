@@ -24,10 +24,15 @@ const pageTitle = computed(() => (route.meta?.title as string) || "");
 
 // 当前用户角色（任务系统）：超管 / 员工
 const isAdmin = ref(false);
+// 角色异步判定完成前先不显示，避免首屏闪一下“员工”
+const roleLoaded = ref(false);
 onMounted(() => {
   isSuperAdmin()
     .then(v => (isAdmin.value = v))
-    .catch(() => {});
+    .catch(() => {})
+    .finally(() => {
+      roleLoaded.value = true;
+    });
 });
 
 const {
@@ -151,7 +156,7 @@ const handleLogout = () => {
         <span class="el-dropdown-link navbar-bg-hover select-none">
           <img :src="userAvatar" class="user-avatar" />
           <span v-if="username" class="user-name">{{ username }}</span>
-          <el-tag class="role-tag" size="small" :type="isAdmin ? 'primary' : 'info'" effect="light" round>
+          <el-tag v-if="roleLoaded" class="role-tag" size="small" :type="isAdmin ? 'primary' : 'info'" effect="light" round>
             {{ isAdmin ? "超管" : "员工" }}
           </el-tag>
           <span class="user-caret">

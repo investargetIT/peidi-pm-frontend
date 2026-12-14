@@ -136,7 +136,7 @@ getTaskTypeApi({})
     // 新增模式：尝试恢复无感暂存
     if (isNew && autoSaveKey) {
       try {
-        const raw = localStorage.getItem(autoSaveKey);
+        const raw = localStorage.getItem(getDraftKey());
         if (raw) {
           const draft = JSON.parse(raw);
           newTaskData.value = {
@@ -178,6 +178,17 @@ defineOptions({
 });
 const emit = defineEmits(["close", "finish"]);
 const { actionType, taskData, examine, autoSaveKey, showTitle } = defineProps(["actionType", "taskData", "examine", "autoSaveKey", "showTitle"]);
+// 草稿按用户隔离：换账号后不能复用上一个人的草稿（否则需求发起人/承接人对不上）
+const getDraftKey = () => {
+  if (!autoSaveKey) return autoSaveKey;
+  try {
+    const dd = JSON.parse(localStorage.getItem("ddUserInfo") || "{}");
+    const uid = dd?.userid || "anonymous";
+    return `${autoSaveKey}_${uid}`;
+  } catch {
+    return autoSaveKey;
+  }
+};
 let ddUserInfo = localStorage.getItem("ddUserInfo");
 if (ddUserInfo) {
   ddUserInfo = JSON.parse(ddUserInfo);
@@ -556,6 +567,15 @@ const isPersonalMatter = () => {
 };
 // 新建「个人事务」时：优先级 / 等级 / 工时 / 交付时间 / 承接人由本人填写
 const personalNew = computed(() => isNew && isPersonalMatter());
+// 个人事务归属人：只认钉钉 userid（dingId）；外包 / 未绑钉钉的人传 null，不用内部 id
+const getPersonalMatterUserId = () => {
+  try {
+    const check = JSON.parse(localStorage.getItem("user-check-info") || "{}");
+    return check?.dingId || null;
+  } catch {
+    return null;
+  }
+};
 
 const addNewTask = async () => {
   if (!formRef.value) {
@@ -590,9 +610,9 @@ const addNewTask = async () => {
         taskTypeId: newTaskData.value.taskTypeId,
         title: newTaskData.value.taskTheme,
         workTypeId: newTaskData.value.workContentId || newTaskData.value.workTypeId,
-        // 个人事务：传自己的 dingId 作为 personalMatterUserId
+        // 个人事务归属人：只传钉钉 userid；外包/未绑钉钉传 null（按约定不用内部 id）
         ...(isPersonalMatter()
-          ? { personalMatterUserId: ddUserInfo.userid }
+          ? { personalMatterUserId: getPersonalMatterUserId() }
           : {}),
         // 新建「个人事务」时，本人填写的优先级/等级/工时/交付时间/承接人一并提交
         ...(personalNew.value
@@ -625,7 +645,7 @@ const addNewTask = async () => {
           // 成功后清掉表单校验状态，避免刚提交完就弹出“输入任务描述”等红字
           nextTick(() => formRef.value?.clearValidate());
           if (autoSaveKey) {
-            localStorage.removeItem(autoSaveKey);
+            localStorage.removeItem(getDraftKey());
           }
           emit("finish");
           emit("close");
@@ -986,7 +1006,7 @@ watch(
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       try {
-        localStorage.setItem(autoSaveKey, JSON.stringify(val));
+        localStorage.setItem(getDraftKey(), JSON.stringify(val));
         lastSavedAt.value = Date.now();
       } catch (e) {
         console.error("自动暂存失败", e);

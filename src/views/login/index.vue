@@ -79,12 +79,32 @@ const onLogin = async () => {
     .then((res: any) => {
       if (res.success) {
         return getUserCheck(res?.data)
-          .then((res: any) =>
+          .then((res: any) => {
             localStorage.setItem(
               "user-check-info",
               JSON.stringify({ ...res?.data })
-            )
-          )
+            );
+            // 任务系统 userId：优先钉钉 userid；没绑钉钉（dingId 为 null）的员工退回内部 id，
+            // 否则「分配给我的」用 null 查询，永远查不到任务
+            try {
+              const dd = JSON.parse(localStorage.getItem("ddUserInfo") || "{}");
+              const taskUserId = res?.data?.dingId || res?.data?.id || dd.userid;
+              localStorage.setItem(
+                "ddUserInfo",
+                JSON.stringify({
+                  ...dd,
+                  userid: taskUserId,
+                  dept_id_list: dd.dept_id_list?.length
+                    ? dd.dept_id_list
+                    : res?.data?.deptId
+                      ? [res.data.deptId]
+                      : dd.dept_id_list
+                })
+              );
+            } catch (e) {
+              console.error("更新 ddUserInfo 失败", e);
+            }
+          })
           .catch((error: any) => {
             console.error("获取用户信息失败:", error);
             message("获取用户信息失败:" + error.message, { type: "error" });

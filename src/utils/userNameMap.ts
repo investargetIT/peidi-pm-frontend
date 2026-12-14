@@ -14,11 +14,14 @@ const ensure = () => {
       const nm = new Map<string, string>();
       const am = new Map<string, string>();
       (res?.data?.records || []).forEach((u: any) => {
-        if (u?.dingId) {
-          const k = String(u.dingId);
+        // 任务里的 userId 可能是钉钉 userid（dingId），也可能是内部 id（没绑钉钉的员工）
+        const keys = [u?.dingId, u?.userId, u?.id]
+          .filter(Boolean)
+          .map(k => String(k));
+        keys.forEach(k => {
           nm.set(k, u.fullName || u.username || "");
           am.set(k, u.avatarUrl || "");
-        }
+        });
       });
       nameMap.value = nm;
       avatarMap.value = am;

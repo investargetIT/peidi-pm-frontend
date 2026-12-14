@@ -163,6 +163,10 @@ export const getAdminUserEnum = () => {
         //   value : '474805081221550528'
         // }])
         resolve(data);
+      })
+      .catch(err => {
+        // 请求失败时把 Promise 结束掉，避免 isSuperAdmin 永久 pending 卡在“员工”
+        reject(err);
       });
   });
 };

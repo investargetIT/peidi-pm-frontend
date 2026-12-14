@@ -3,6 +3,7 @@ import Cookies from "js-cookie";
 import { getConfig } from "@/config";
 import NProgress from "@/utils/progress";
 import { buildHierarchyTree } from "@/utils/tree";
+import { repairTaskUserId } from "@/utils/taskUser";
 import remainingRouter from "./modules/remaining";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
 import { usePermissionStoreHook } from "@/store/modules/permission";
@@ -296,6 +297,8 @@ const whiteList = ["/login", "/login_"];
 const { VITE_HIDE_HOME } = import.meta.env;
 
 router.beforeEach((to: ToRouteType, _from, next) => {
+  // 任务系统 userId 自愈：历史上可能把 ddUserInfo.userid 写成 null / 钉钉端 id
+  repairTaskUserId();
   if (to.meta?.keepAlive) {
     handleAliveRoute(to, "add");
     if (_from.name === undefined || _from.name === "Redirect") {

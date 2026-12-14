@@ -12,6 +12,23 @@ const isCreator = (val, obj) => {
 };
 
 
+const readJSON = (key: string) => {
+  try {
+    return JSON.parse(localStorage.getItem(key) || "{}") || {};
+  } catch {
+    return {};
+  }
+};
+
+/** 当前用户可能落盘的多个 id（ddUserInfo.userid 是钉钉 userid；user-check-info 兜底） */
+const getCurrentUserIds = () => {
+  const ddUserInfo: any = readJSON("ddUserInfo");
+  const checkInfo: any = readJSON("user-check-info");
+  return [ddUserInfo?.userid, checkInfo?.dingId, checkInfo?.userid, checkInfo?.id]
+    .filter(Boolean)
+    .map(id => String(id));
+};
+
 // 判断当前用户是否是超级用户
 export const isSuperAdmin = async () => {
   // 未登录（还没有 token）时直接返回 false，不请求 adminUser 枚举。
@@ -22,20 +39,26 @@ export const isSuperAdmin = async () => {
   } catch {
     return false;
   }
+  // 首屏可能比登录信息落盘更早，等一会 ddUserInfo，避免超管被误判成员工
+  if (!localStorage.getItem("ddUserInfo")) {
+    const start = Date.now();
+    while (!localStorage.getItem("ddUserInfo") && Date.now() - start < 1500) {
+      await new Promise(r => setTimeout(r, 100));
+    }
+  }
   return new Promise(async (resolve) => {
-    let ddUserInfo: any = localStorage.getItem("ddUserInfo");
     try {
-      if (ddUserInfo) {
-        ddUserInfo = JSON.parse(ddUserInfo);
-      }
+      const ids = getCurrentUserIds();
       const res = await getAdminUserEnum();
       const superAdmin: any[] = Array.isArray(res) ? res : [];
       let flag = false;
-      superAdmin.map(item => {
-        if (item.value == ddUserInfo?.userid) {
-          flag = true;
-        }
-      });
+      if (ids.length) {
+        superAdmin.map(item => {
+          if (ids.includes(String(item?.value))) {
+            flag = true;
+          }
+        });
+      }
       resolve(flag);
     } catch {
       // 枚举请求失败不阻塞页面，按非超管处理

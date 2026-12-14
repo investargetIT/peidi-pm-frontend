@@ -89,15 +89,26 @@ onMounted(() => {
       })
       .then(res => {
         if (res.success) {
-          return getUserCheck(res?.data)
+          // 首屏网络抖动时 user-check 失败会导致 ddUserInfo 缺失（角色被误判成员工），重试两次
+          const fetchUserCheckWithRetry = (token: string, retry = 2): Promise<any> =>
+            getUserCheck(token).catch((error: any) => {
+              if (retry > 0) {
+                return new Promise(resolve => setTimeout(resolve, 500)).then(
+                  () => fetchUserCheckWithRetry(token, retry - 1)
+                );
+              }
+              throw error;
+            });
+          return fetchUserCheckWithRetry(res?.data)
             .then((res: any) => {
               // 模拟出Web端的ddUserInfo对象
               localStorage.setItem(
                 "ddUserInfo",
                 JSON.stringify({
                   ...res?.data,
-                  // 任务系统的 userId 存的是钉钉 userid，必须用 dingId，不能用内部 snowflake id
-                  userid: res?.data?.dingId,
+                  // 任务系统的 userId 存的是钉钉 userid（dingId）；
+                  // 个别员工没有绑定钉钉（dingId 为 null），退回用内部 id，否则"分配给我的"永远查不到
+                  userid: res?.data?.dingId || res?.data?.id,
                   dept_id_list: [res?.data?.deptId],
                   name: res?.data?.username
                 })

@@ -43,10 +43,12 @@ const defaultChecked = computed(() =>
 );
 
 function empNode(r: any) {
+  // 没绑钉钉的员工没有 dingId，用内部 userId 兜底，保证仍能被选择
+  const id = r.dingId || r.userId;
   return {
-    id: `emp_${r.dingId}`,
+    id: `emp_${id}`,
     label: r.fullName,
-    emplId: r.dingId,
+    emplId: id,
     avatar: r.avatarUrl || "",
     isEmp: true
   };
@@ -103,7 +105,7 @@ async function loadData() {
       : deptRes?.data || [];
     const records: any[] = userRes?.data?.records || [];
     const emps = records.filter(
-      (r: any) => r.site === SITE && r.dingId
+      (r: any) => r.site === SITE && (r.dingId || r.userId)
     );
     treeData.value = buildTree(depts, emps);
     await nextTick();
