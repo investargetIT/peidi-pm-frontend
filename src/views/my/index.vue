@@ -24,7 +24,7 @@ import {
   updateTask
 } from "../../api/pmApi";
 import axios from "axios";
-import { extractInfo, isExternalTask } from "../classify/utils";
+import { extractInfo, isExternalTask, sortTaskTypeOptions } from "../classify/utils";
 import AddTask from "../classify/addTask.vue";
 import {
   ElDialog,
@@ -91,7 +91,7 @@ getWorkTypeEnum().then(res => {
 
 const taskTypeEnum = ref([]);
 getTaskTypeEnum().then(res => {
-  taskTypeEnum.value = res;
+  taskTypeEnum.value = sortTaskTypeOptions(res);
 });
 const nonceStr = "pmUsed";
 

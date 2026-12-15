@@ -26,22 +26,23 @@ import {
   getTaskTypeApi,
   updateTask,
   getAdminUserEnum,
-  getTaskUnassigned
+  getTaskUnassigned,
+  getOneTask
 } from "../../api/pmApi";
 import axios from "axios";
-import { extractInfo, extractEmplId, isExternalTask } from "./utils";
+import { extractInfo, extractEmplId, isExternalTask, sortTaskTypeOptions, isPrimaryTaskType, workTypeDotColor } from "./utils";
 import { canExamineTask, canCloseTask, canUpdateTaskStatus, isSuperAdmin } from "../../utils/permission";
 import Level from "../../components/Common/level.vue";
 import TaskStatus from "../../components/Common/taskStatus.vue";
 import { useRouter, useRoute } from "vue-router";
-import CardDetail from "./cardDetail.vue";
+import FileExcel from "@iconify-icons/ri/file-excel-2-line";
 import CloseTask from "./closeTask.vue";
 import WorkerDetailModal from "./workerDetailModal.vue";
 import PersonPicker from "./components/PersonPicker.vue";
-import FileExcel from "@iconify-icons/ri/file-excel-2-line";
 import ExportTaskDialog from "./ExportTaskDialog.vue";
 
-const route = useRoute()
+const route = useRoute();
+const router = useRouter();
 
 /** 预计工时展示：后端统一存小时（1 天 = 8 小时），可整除 8 时同时换算显示天数 */
 const formatDuration = v => {
@@ -50,14 +51,6 @@ const formatDuration = v => {
   return n % 8 === 0 ? `${n} 小时（${n / 8} 天）` : `${n} 小时`;
 };
 ddAuthFun();
-// 判断carddetail是否展示
-const isShowCardDetail = ref(false);
-// 判断当前url上是否有detailId, 有的话就展示cardDetail,同时获取到detailId, 传递给cardDetail
-const detailId = ref("");
-if (route.query.detailId) {
-  isShowCardDetail.value = true;
-  detailId.value = route.query.detailId;
-}
 const closeData = ref({});
 const closeTask = (val) => {
   closeModalShow.value = true;
@@ -230,7 +223,20 @@ getPriorityEnum().then(res => {
 const workTypeEnum = ref([]);
 const taskTypeEnum = ref([]);
 getTaskTypeEnum().then(res => {
-  taskTypeEnum.value = res;
+  taskTypeEnum.value = sortTaskTypeOptions(res);
+});
+// 任务类型分组：常用 / 其他（搜索栏下拉）
+const taskTypeGroups = computed(() => {
+  const primary: any[] = [];
+  const others: any[] = [];
+  taskTypeEnum.value.forEach((item: any) => {
+    const name = String(item?.value || "").split("&")[0];
+    (isPrimaryTaskType(name) ? primary : others).push(item);
+  });
+  return [
+    { label: "常用任务类型", options: primary },
+    { label: "其他任务类型", options: others }
+  ].filter(g => g.options.length);
 });
 
 // const tableData = ref([]);
@@ -655,13 +661,20 @@ const handleSortChange = ({ prop, order }) => {
 
 const allLength = ref(0);
 const renderTabLabel = (item) => {
-  
-  return taskUnassigned.value.includes(item.showValue)
-    ? h('span', { class: 'tab-label-inner' }, [
-      item.showValue,
-      h('el-badge', { value: '', class: 'mark-badge' })
-    ])
-    : item.showValue;
+  // 每个工作类型都有颜色圆点（公共类型主色 / 设计部橙色 / 其它部门稳定配色）
+  return h('span', { class: 'tab-label-inner' }, [
+    h('span', {
+      class: 'tab-dot',
+      style: { background: workTypeDotColor(item) }
+    }),
+    h('span', { class: 'tab-label-text' }, item.showValue),
+    // 公共类型（个人事务/年度目标等）归属个人，hasExamine 是全局结果，
+    // 不能因为别人的待分配任务给所有人显示红点，这里不显示
+    !isPublicDept(item.deptId) &&
+    taskUnassigned.value.includes(item.showValue)
+      ? h('el-badge', { value: '', class: 'mark-badge' })
+      : null
+  ]);
 };
 
 const closeModalShow = ref(false);
@@ -675,6 +688,63 @@ const exportDialogShow = ref(false);
 const exportDialogClose = () => {
   exportDialogShow.value = false;
 };
+
+// #region 消息链接直达：/#/index?taskId=xxx（兼容 detailId），按任务状态统一处理
+let linkHandledId = "";
+const clearLinkQuery = () => {
+  const q: any = { ...route.query };
+  if (!q.taskId && !q.detailId) return;
+  delete q.taskId;
+  delete q.detailId;
+  linkHandledId = "";
+  router.replace({ path: route.path, query: q });
+};
+const openTaskFromLink = async () => {
+  const raw = route.query.taskId || route.query.detailId;
+  if (!raw) return;
+  const id = String(raw);
+  if (id === linkHandledId) return;
+  linkHandledId = id;
+  try {
+    const res: any = await getOneTask({ id });
+    const data = res?.data;
+    if (res?.code !== 200 || !data) {
+      message("任务不存在或已被删除", { type: "warning" });
+      clearLinkQuery();
+      return;
+    }
+    if (data.statusName === "已关闭") {
+      message("该任务已关闭", { type: "warning" });
+      clearLinkQuery();
+      return;
+    }
+    if (!data.workers?.length) {
+      // 无承接人：有权限直接打开「分配/修改任务」，否则提示
+      const superUser = isSuperAdminUser.value || (await isSuperAdmin());
+      if (superUser || canExamineTask(data)) {
+        clearLinkQuery();
+        updateTaskFun(data);
+      } else {
+        message("该任务暂无承接人,无法查看详情", { type: "warning" });
+        clearLinkQuery();
+      }
+      return;
+    }
+    // 已分配：直接打开任务详情（与点击任务主题一致）
+    clearLinkQuery();
+    taskDetailModal.value.taskDetail = data;
+    taskDetailModal.value.isVisible = true;
+  } catch {
+    message("任务打开失败,请稍后重试", { type: "error" });
+    clearLinkQuery();
+  }
+};
+watch(
+  () => `${route.query.taskId || ""}|${route.query.detailId || ""}`,
+  () => openTaskFromLink()
+);
+openTaskFromLink();
+// #endregion
 </script>
 
 <template>
@@ -694,7 +764,15 @@ const exportDialogClose = () => {
           <el-col :xs="12" :sm="8" :md="6">
             <el-form-item label="任务类型">
               <el-select v-model="form.workType" placeholder="任务类型">
-                <el-option v-for="item in taskTypeEnum" :label="item.value?.split('&')[0]" :value="item.id"></el-option>
+                <el-option-group v-for="group in taskTypeGroups" :key="group.label" :label="group.label">
+                  <el-option v-for="item in group.options" :key="item.id"
+                    :label="item.value?.split('&')[0]" :value="item.id">
+                    <span class="tt-option">
+                      <span class="tt-dot" style="background: var(--el-color-primary)" />
+                      <span>{{ item.value?.split('&')[0] }}</span>
+                    </span>
+                  </el-option>
+                </el-option-group>
               </el-select>
             </el-form-item>
           </el-col>
@@ -929,8 +1007,6 @@ const exportDialogClose = () => {
     <TaskDetailModal @refresh="getCurrentPage" @closeModal="taskDetailModal.isVisible = false;"
       v-if="taskDetailModal.isVisible" :taskDetail="taskDetailModal.taskDetail" :taskStatus="taskStatus">
     </TaskDetailModal>
-    <CardDetail v-if="isShowCardDetail" @examine="updateTaskFun" @closeTask="closeTask"
-      @close="isShowCardDetail = false;" :detailId="detailId" />
     <CloseTask v-if="closeModalShow" v-model:closeModalShow="closeModalShow" :closeData="closeData"
       @refresh="getCurrentPage" />
     <WorkerDetailModal :workersData="form.assignee" @refresh="workerDetailModalRefresh" ref="workerDetailModalRef" />
@@ -945,6 +1021,21 @@ const exportDialogClose = () => {
 </template>
 
 <style scoped>
+/* 下拉选项前的圆点：所有选项都有颜色 */
+.tt-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  .tt-dot {
+    flex: 0 0 auto;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #c0c4cc;
+  }
+}
+
 .helpers {
   display: flex;
   flex-wrap: wrap;
@@ -955,9 +1046,20 @@ const exportDialogClose = () => {
 .el-tabs__item{
   position: relative;
 }
-.tab-label-inner{
-  position: relative;
+.tab-label-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+
+  .tab-dot {
+    flex: 0 0 auto;
+    width: 6px;
+    height: 6px;
+    background: #c0c4cc;
+    border-radius: 50%;
+  }
 }
+
 .mark-badge {
   background-color: var(--el-color-primary);
   width: 6px;

@@ -32,6 +32,7 @@ function loadDingAvatar() {
     const check = JSON.parse(localStorage.getItem("user-check-info") || "{}");
     const dingId = dd?.userid || dd?.dingId || check?.dingId;
     if (!dingId || avatarTriedFor === dingId) return;
+    if (avatarTriedFor !== dingId) remoteAvatarUrl.value = "";
     avatarTriedFor = dingId;
     getUserPage({
       pageNo: 1,

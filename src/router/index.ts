@@ -305,10 +305,14 @@ router.beforeEach((to: ToRouteType, _from, next) => {
       handleAliveRoute(to);
     }
   }
+  // 消息链接直达：/#/index?taskId=xxx（兼容 detailId）要跨登录保留
+  const isTaskLink =
+    to.path === "/index" && (to.query.taskId || to.query.detailId);
   if (
     to.path === "/examination" ||
     to.path === "/aiDrawingApp" ||
-    to.path === "/workHoursBoard"
+    to.path === "/workHoursBoard" ||
+    isTaskLink
   ) {
     localStorage.setItem("redirectPath", to.fullPath);
   } else if (to.path !== "/login" && to.path !== "/login_") {

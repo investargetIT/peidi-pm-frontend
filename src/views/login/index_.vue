@@ -6,6 +6,7 @@ import { message } from "@/utils/message";
 import { useUserStoreHook } from "../../store/modules/user";
 import { storageLocal } from "@pureadmin/utils";
 import { getUserCheck } from "../../api/user";
+import { updateUserDisplay } from "@/utils/auth";
 import { decryptMessage, encryptMessage } from "./utils/cryptojs";
 
 const route = useRoute();
@@ -120,6 +121,12 @@ onMounted(() => {
                   ...res?.data
                 })
               );
+              // 换号登录时刷新右上角人名/头像，避免残留上一个账号的显示
+              updateUserDisplay({
+                username:
+                  res?.data?.username || res?.data?.name || "",
+                avatar: res?.data?.avatarUrl || ""
+              });
             })
             .catch((error: any) => {
               console.error("获取用户信息失败:", error);
@@ -173,6 +180,11 @@ onMounted(() => {
                   path: "/workHoursBoard",
                   query
                 });
+              });
+            } else if (redirectPath.includes("/index")) {
+              // 任务消息链接：登录后按原完整路径回去（带 taskId/detailId）
+              return initRouter().then(() => {
+                router.push(redirectPath);
               });
             } else if (route.query.tabName == "worker") {
               return initRouter().then(() => {

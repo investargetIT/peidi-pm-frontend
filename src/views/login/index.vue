@@ -11,6 +11,7 @@ import User from "@iconify-icons/ri/user-3-fill";
 import { message } from "@/utils/message";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import { useUserStoreHook } from "@/store/modules/user";
+import { updateUserDisplay } from "@/utils/auth";
 import { initRouter, getTopMenu } from "@/router/utils";
 import { useNav } from "@/layout/hooks/useNav";
 import { useLayout } from "@/layout/hooks/useLayout";
@@ -104,6 +105,19 @@ const onLogin = async () => {
             } catch (e) {
               console.error("更新 ddUserInfo 失败", e);
             }
+            // 换号登录时刷新右上角人名/头像，避免残留上一个账号的显示
+            let ddName = "";
+            let ddAvatar: string | undefined;
+            try {
+              const ddNow = JSON.parse(localStorage.getItem("ddUserInfo") || "{}");
+              ddName = ddNow?.name || "";
+            } catch {
+              ddName = "";
+            }
+            updateUserDisplay({
+              username: ddName || res?.data?.username || "",
+              avatar: ddAvatar ?? ""
+            });
           })
           .catch((error: any) => {
             console.error("获取用户信息失败:", error);
@@ -157,6 +171,11 @@ const onLogin = async () => {
                 path: "/workHoursBoard",
                 query
               });
+            });
+          } else if (redirectPath.includes("/index")) {
+            // 任务消息链接：登录后按原完整路径回去（带 taskId/detailId）
+            return initRouter().then(() => {
+              router.push(redirectPath);
             });
           } else if (route.query.tabName == "worker") {
             return initRouter().then(() => {

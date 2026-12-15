@@ -26,6 +26,8 @@ peerDependencyRules:
 # 依赖覆盖
 overrides:
   "@modelcontextprotocol/sdk": "^1.25.1"
+  # esbuild 0.21.5 在 Windows 下大文件 transform 会因临时文件删除失败报 Access is denied，固定升级（只覆盖 vite 的依赖）
+  "vite>esbuild": 0.25.0
 
 # 允许执行安装脚本的依赖（由 pnpm approve-builds 生成）
 allowBuilds:

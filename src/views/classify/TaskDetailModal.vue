@@ -115,9 +115,7 @@
         <el-tab-pane label="工作记录" name="workRecord">
           <div class="panel-header">
             <span class="panel-tip">工作记录为独立记录，增 / 改 / 删即时生效（不随「保存修改」）</span>
-            <el-button @click="
-              showWorkRecord = true;
-            openType = 'new';
+            <el-button @click="openNewRecord()
             " :disabled="!isSuperAdminUser && !canAddTaskRecord(taskData)" type="primary">新增工作记录</el-button>
           </div>
           <el-table height="250" :data="workRecords" style="width: 100%">
@@ -773,6 +771,18 @@ const workRecordData = ref({
   workText: "",
   suppleDescription: ""
 });
+// 新增工作记录：时间默认当天 09:00 - 18:00
+const openNewRecord = () => {
+  openType.value = "new";
+  const today = dayjs();
+  workRecordData.value.timeRange = [
+    today.hour(9).minute(0).second(0).format("YYYY-MM-DD HH:mm:ss"),
+    today.hour(18).minute(0).second(0).format("YYYY-MM-DD HH:mm:ss")
+  ];
+  workRecordData.value.workText = "";
+  workRecordData.value.suppleDescription = "";
+  showWorkRecord.value = true;
+};
 
 const taskRules = {
   timeRange: [{ required: true, message: "选择时间范围", trigger: "blur" }],

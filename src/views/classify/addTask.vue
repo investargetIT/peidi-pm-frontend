@@ -12,7 +12,7 @@ import {
   getTaskTypeApi
 } from "../../api/pmApi";
 import { getDeptInfo } from "../../api/upload";
-import { removeDuplicates, extractEmplId, extractInfo , splitTaskType } from "./utils";
+import { removeDuplicates, extractEmplId, extractInfo , splitTaskType, sortTaskTypeOptions, sortWorkTypeOptions, isPrimaryTaskType, isPublicWorkType, isDesignWorkTypeItem, workTypeDotColor } from "./utils";
 import { jsonp } from "vue-jsonp";
 import {
   testAllIPs,
@@ -36,10 +36,38 @@ import {
 } from "@element-plus/icons-vue";
 import UploadIcon from "@iconify-icons/ri/upload-2-line";
 
-const isDesignWorkType = computed(() => {
-  const designWorkTypes = ["包装设计", "品牌设计", "集团设计"];
-  const selectedWorkType = workTypeMap.value.find(item => item.id === newTaskData.value.workTypeId);
-  return selectedWorkType && designWorkTypes.includes(selectedWorkType.level1);
+const isDesignWorkType = computed(() =>
+  isDesignWorkTypeItem(
+    workTypeMap.value.find(item => item.id === newTaskData.value.workTypeId)
+  )
+);
+// 任务类型分组：常用 / 其他
+const taskTypeGroups = computed(() => {
+  const primary: any[] = [];
+  const others: any[] = [];
+  taskTypeMap.value.forEach(item => {
+    (isPrimaryTaskType(item.value) ? primary : others).push(item);
+  });
+  return [
+    { label: "常用任务类型", options: primary },
+    { label: "其他任务类型", options: others }
+  ].filter(g => g.options.length);
+});
+// 工作类型分组：公共类型 / 设计部 / 其他部门类型
+const workTypeGroups = computed(() => {
+  const pub: any[] = [];
+  const design: any[] = [];
+  const others: any[] = [];
+  workTypeMap.value.forEach(item => {
+    if (isPublicWorkType(item)) pub.push(item);
+    else if (isDesignWorkTypeItem(item)) design.push(item);
+    else others.push(item);
+  });
+  return [
+    { label: "公共类型", options: pub },
+    { label: "设计部", options: design },
+    { label: "其他部门类型", options: others }
+  ].filter(g => g.options.length);
 });
 const workContentMap = ref([])
 const handleRemove = (uploadFile, uploadFiles) => {
@@ -70,6 +98,8 @@ getTaskTypeApi({})
         workContentMap.value.push(JSON.parse(JSON.stringify(item)))
       }
     })
+    // 公共类型（蓝点）放最上面，其余保持后端原顺序
+    workTypeMap.value = sortWorkTypeOptions(workTypeMap.value);
     console.log('workTypeMap.value', workTypeMap.value);
     console.log('workContentMap.value', workContentMap.value);
     if (isEdit || isMy) {
@@ -258,6 +288,8 @@ getEnum({
       item.priorityLevel1Id = splitTaskType(item.value).priority;
       item.value = splitTaskType(item.value).value;
     })
+    // 常用任务类型（部门内/跨部门协同/总经办任务/系统操作等/资源维护/日常）置顶
+    taskTypeMap.value = sortTaskTypeOptions(taskTypeMap.value);
   }
 });
 
@@ -1103,7 +1135,14 @@ watch(
         <el-col :span="8">
           <el-form-item label="任务类型" prop="taskTypeId">
             <el-select :validate-event="false" :disabled="isEdit" v-model="newTaskData.taskTypeId" @change="changePri" placeholder="选择任务类型">
-              <el-option v-for="item in taskTypeMap" :label="item.value" :value="item.id" />
+              <el-option-group v-for="group in taskTypeGroups" :key="group.label" :label="group.label">
+                <el-option v-for="item in group.options" :key="item.id" :label="item.value" :value="item.id">
+                  <span class="tt-option">
+                    <span class="tt-dot" style="background: var(--el-color-primary)" />
+                    <span>{{ item.value }}</span>
+                  </span>
+                </el-option>
+              </el-option-group>
             </el-select>
             <div v-if="isEdit" class="field-hint">
               <el-icon><InfoFilled /></el-icon>
@@ -1115,7 +1154,14 @@ watch(
           <el-form-item class="flex" label="工作类型" prop="workTypeId">
             <el-select :validate-event="false" :disabled="isEdit" class="flex-1" v-model="newTaskData.workTypeId"
               @change="workTypeChange(false)" placeholder="选择工作类型">
-              <el-option v-for="item in workTypeMap" :label="item.level1" :value="item.id" />
+              <el-option-group v-for="group in workTypeGroups" :key="group.label" :label="group.label">
+                <el-option v-for="item in group.options" :key="item.id" :label="item.level1" :value="item.id">
+                  <span class="tt-option">
+                    <span class="tt-dot" :style="{ background: workTypeDotColor(item) }" />
+                    <span>{{ item.level1 }}</span>
+                  </span>
+                </el-option>
+              </el-option-group>
             </el-select>
             <div v-if="isEdit" class="field-hint">
               <el-icon><InfoFilled /></el-icon>
@@ -1350,6 +1396,21 @@ watch(
 </template>
 
 <style lang="scss" scoped>
+/* 下拉选项前的圆点：所有选项都有颜色，不再出现空心点 */
+.tt-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  .tt-dot {
+    flex: 0 0 auto;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #c0c4cc;
+  }
+}
+
 .container1 {
   padding: 18px;
   background-color: #fff;

@@ -121,6 +121,29 @@ export function setToken(data: DataInfo<Date>) {
   }
 }
 
+/**
+ * 登录后同步界面显示的用户名/头像。
+ * 换号登录时（尤其不退出直接走门户 SSO）store 与 localStorage 里可能残留上一个账号的
+ * username/nickname/avatar，导致右上角人名不变，这里统一刷新。
+ */
+export function updateUserDisplay(info: { username?: string; avatar?: string }) {
+  const store = useUserStoreHook();
+  const name = info?.username ?? "";
+  if (name) {
+    store.SET_USERNAME(name);
+    store.SET_NICKNAME(name);
+  }
+  if (info?.avatar !== undefined) {
+    store.SET_AVATAR(info.avatar || "");
+  }
+  const cur: any = storageLocal().getItem(userKey) || {};
+  storageLocal().setItem(userKey, {
+    ...cur,
+    ...(name ? { username: name, nickname: name } : {}),
+    ...(info?.avatar !== undefined ? { avatar: info.avatar || "" } : {})
+  });
+}
+
 /** 删除`token`以及key值为`user-info`的localStorage信息 */
 export function removeToken() {
   Cookies.remove(TokenKey);
