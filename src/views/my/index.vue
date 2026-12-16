@@ -132,11 +132,13 @@ const getAllCateFun = () => {
 
 const getCurrentPage = () => {
   console.log("form.value", form.value);
+  const isSupervisorTab = activeTab.value === "supervisor";
   let searchArr: any = [];
-  // 添加worktype的筛选
-  if (activeTab.value) {
+  // 后端目前只支持 role=supervisor（且必须传 userId）；
+  // 「我发起 / 我承接」继续按 creator/worker like 查询
+  if (!isSupervisorTab) {
     searchArr.push({
-      searchName: { creator: "creator", worker: "worker" }[activeTab.value],
+      searchName: activeTab.value, // creator | worker
       searchType: "like",
       searchValue: ddUserInfo.userid
     });
@@ -213,6 +215,8 @@ const getCurrentPage = () => {
     pageNo: Number(currentPageNum.value),
     pageSize: Number(pageSize.value),
     userId: ddUserInfo?.userid || "",
+    // 只有「我主管」走后端 role=supervisor（后端要求显式 userId）
+    ...(isSupervisorTab ? { role: "supervisor" } : {}),
     searchStr: JSON.stringify(searchArr),
     sortStr: JSON.stringify([{ "sortName": "expectEndDate", "sortType": "desc" }])
   }).then(res => {
@@ -270,16 +274,20 @@ const rules = ref({
 
 // 定义数据
 const MY_TAB_KEY = "peidi-my-activeTab";
+const savedTab = localStorage.getItem(MY_TAB_KEY);
 const activeTab = ref(
-  localStorage.getItem(MY_TAB_KEY) === "worker" ? "worker" : "creator"
+  savedTab === "worker" || savedTab === "supervisor" ? savedTab : "creator"
 );
 if (route.query.tabName == 'worker') {
   activeTab.value = 'worker'
 }
+if (route.query.tabName == 'supervisor') {
+  activeTab.value = 'supervisor'
+}
 watch(activeTab, val => {
   if (val) localStorage.setItem(MY_TAB_KEY, String(val));
 });
-// 两个 tab 各自独立的搜索条件，互不影响
+// 三个 tab 各自独立的搜索条件，互不影响
 const makeForm = () => ({
   status: [] as any[],
   priority: [] as any[],
@@ -291,10 +299,11 @@ const makeForm = () => ({
   topic: "",
   description: ""
 });
-// 两个 tab 的搜索条件分别持久化，刷新后保持
+// 三个 tab 的搜索条件分别持久化，刷新后保持
 const FILTER_KEYS = {
   creator: "peidi-my-filter-creator",
-  worker: "peidi-my-filter-worker"
+  worker: "peidi-my-filter-worker",
+  supervisor: "peidi-my-filter-supervisor"
 };
 const toArr = (v: any) =>
   Array.isArray(v) ? v : v === "" || v === null || v === undefined ? [] : [v];
@@ -320,6 +329,7 @@ const loadSavedForm = (tab: "creator" | "worker") => {
 };
 const creatorForm = ref(loadSavedForm("creator"));
 const workerForm = ref(loadSavedForm("worker"));
+const supervisorForm = ref(loadSavedForm("supervisor"));
 watch(
   creatorForm,
   v => localStorage.setItem(FILTER_KEYS.creator, JSON.stringify(v)),
@@ -330,11 +340,18 @@ watch(
   v => localStorage.setItem(FILTER_KEYS.worker, JSON.stringify(v)),
   { deep: true }
 );
-const form = computed(() =>
-  activeTab.value === "worker" ? workerForm.value : creatorForm.value
+watch(
+  supervisorForm,
+  v => localStorage.setItem(FILTER_KEYS.supervisor, JSON.stringify(v)),
+  { deep: true }
 );
+const form = computed(() => {
+  if (activeTab.value === "worker") return workerForm.value;
+  if (activeTab.value === "supervisor") return supervisorForm.value;
+  return creatorForm.value;
+});
 // 切换 tab：各自独立的筛选保留，页码回到第 1 页（watch 会触发一次请求）
-const switchTab = (tab: "creator" | "worker") => {
+const switchTab = (tab: "creator" | "worker" | "supervisor") => {
   if (activeTab.value === tab) return;
   activeTab.value = tab;
   if (currentPageNum.value !== 1) currentPageNum.value = 1;
@@ -399,6 +416,33 @@ const workerDetailModalRefresh = (data: any[]) => {
 /** 取工作类型一级名称（workTypeName 形如 "信息部需求/xxx#file"） */
 const workTypeLevel1 = (name: any) =>
   String(name || "").split("/")[0].split("#")[0];
+
+// 当前登录人可能的 id：钉钉 id + 内部 id 都比（后端数组里两种都可能出现）
+const currentUserIds = () => {
+  let dd: any = {};
+  let check: any = {};
+  try {
+    dd = JSON.parse(localStorage.getItem("ddUserInfo") || "{}") || {};
+  } catch {
+    dd = {};
+  }
+  try {
+    check = JSON.parse(localStorage.getItem("user-check-info") || "{}") || {};
+  } catch {
+    check = {};
+  }
+  return [dd?.userid, check?.dingId, check?.id].filter(Boolean).map(String);
+};
+/** 「我主管的」行内标记：我在创建人主管 / 承接人主管里 */
+const supervisorTags = (row: any) => {
+  const ids = currentUserIds();
+  const has = (arr: any[]) =>
+    (arr || []).some(a => ids.includes(String(a?.userId)));
+  const tags: string[] = [];
+  if (has(row?.creatorAds)) tags.push("发起主管");
+  if (has(row?.workerAds)) tags.push("承接主管");
+  return tags;
+};
 
 // 仅分页/每页条数/切换变化自动请求；搜索条件变化需点击「搜索」
 watch([currentPageNum, pageSize, activeTab], () => {
@@ -617,9 +661,11 @@ const allLength = ref(0);
       </el-tabs> -->
       <div class="seg-tabs">
         <button type="button" class="seg-tab" :class="{ active: activeTab == 'creator' }"
-          @click="switchTab('creator')">我发起的任务</button>
+          @click="switchTab('creator')">我发起</button>
         <button type="button" class="seg-tab" :class="{ active: activeTab == 'worker' }"
-          @click="switchTab('worker')">分配给我的任务</button>
+          @click="switchTab('worker')">我承接</button>
+        <button type="button" class="seg-tab" :class="{ active: activeTab == 'supervisor' }"
+          @click="switchTab('supervisor')">我主管</button>
       </div>
       <div class="filter-card">
       <el-form :model="form" label-position="top" class="filter-form">
@@ -735,10 +781,14 @@ const allLength = ref(0);
         </el-table-column>
         <el-table-column prop="title" label="任务主题" min-width="180">
           <template #default="scope">
+            <template v-if="activeTab == 'supervisor'">
+              <el-tag v-for="tag in supervisorTags(scope.row)" :key="tag" size="small" effect="plain"
+                class="sup-tag">{{ tag }}</el-tag>
+            </template>
             <span class="clickable-topic" @click="
-                activeTab == 'worker'
-                  ? handleTopicClick(scope.row)
-                  : updateMyTask(scope.row)
+                activeTab == 'creator'
+                  ? updateMyTask(scope.row)
+                  : handleTopicClick(scope.row)
               ">{{ scope.row.title }}</span>
           </template>
         </el-table-column>
@@ -968,6 +1018,13 @@ const allLength = ref(0);
 
 .op-btns .el-button + .el-button {
   margin-left: 0;
+}
+
+/* 我主管的任务：行内身份标记 */
+.sup-tag {
+  margin-right: 6px;
+  transform: scale(0.9);
+  transform-origin: left center;
 }
 
 /* 需求发起人 / 承接人筛选：标签 + 添加按钮 */
