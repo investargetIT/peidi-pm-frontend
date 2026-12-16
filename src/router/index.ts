@@ -70,13 +70,13 @@ const routes = [
   // },
   {
     path: "/addTasks",
-    name: "addTask",
+    name: "addTaskRoot",
     redirect: "/addTask/index",
     component: Layout,
     meta: {
       icon: "ri:add-circle-line",
       title: "",
-      rank: 21
+      rank: 2
     },
     children: [
       {
@@ -92,13 +92,13 @@ const routes = [
   },
   {
     path: "/my",
-    name: "my",
+    name: "myRoot",
     redirect: "/my/index",
     component: Layout,
     meta: {
       icon: "ri:user-3-line",
       title: "",
-      rank: 20
+      rank: 1
     },
     children: [
       {

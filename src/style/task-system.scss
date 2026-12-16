@@ -95,3 +95,22 @@ body.task-system {
     }
   }
 }
+
+/* ---------- 表格表头：不换行；普通表头不预留省略空间，列宽由各列 min-width 保证 ---------- */
+body.task-system {
+  .el-table th.el-table__cell > .cell {
+    white-space: nowrap;
+  }
+
+  .el-table th.el-table__cell .th-title {
+    display: inline-block;
+    max-width: none;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  /* 可排序列仍为排序箭头预留空间（与页面内 scoped 规则保持一致） */
+  .el-table th.el-table__cell.is-sortable .th-title {
+    max-width: calc(100% - 18px);
+  }
+}

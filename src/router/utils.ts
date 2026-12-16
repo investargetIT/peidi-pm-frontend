@@ -329,18 +329,26 @@ function formatFlatteningRoutes(routesList: RouteRecordRaw[]) {
 function formatTwoStageRoutes(routesList: RouteRecordRaw[]) {
   if (routesList.length === 0) return routesList;
   const newRoutesList: RouteRecordRaw[] = [];
-  routesList.forEach((v: RouteRecordRaw) => {
-    if (v.path === "/") {
-      newRoutesList.push({
-        component: v.component,
-        name: v.name,
-        path: v.path,
-        redirect: v.redirect,
-        meta: v.meta,
-        children: []
-      });
+  // 找到 "/" 作为容器（排序可能让它在数组中不再第一位，不能依赖顺序）
+  const homeIndex = routesList.findIndex((v: RouteRecordRaw) => v.path === "/");
+  if (homeIndex !== -1) {
+    const home = routesList[homeIndex];
+    newRoutesList.push({
+      component: home.component,
+      name: home.name,
+      path: home.path,
+      redirect: home.redirect,
+      meta: home.meta,
+      children: []
+    } as RouteRecordRaw);
+  }
+  routesList.forEach((v: RouteRecordRaw, index: number) => {
+    if (index === homeIndex) return;
+    if (!newRoutesList[0]) {
+      // 没有 "/" 时，第一个路由作为容器（保持原有行为）
+      newRoutesList.push({ ...v, children: [] } as RouteRecordRaw);
     } else {
-      newRoutesList[0]?.children.push({ ...v });
+      newRoutesList[0].children.push({ ...v });
     }
   });
   return newRoutesList;

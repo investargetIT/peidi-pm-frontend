@@ -9,7 +9,7 @@ import {
 } from "@/api/user";
 import { ddAuthFun } from "../../utils/ddApi";
 import Cookies from "js-cookie";
-import { ref, watch } from "vue";
+import { ref, computed, watch } from "vue";
 import * as dd from "dingtalk-jsapi";
 import { initDingH5RemoteDebug } from "dingtalk-h5-remote-debug";
 import TaskDetailModal from "../classify/TaskDetailModal.vue";
@@ -21,10 +21,13 @@ import {
   getPriorityEnum,
   getWorkTypeEnum,
   getTaskTypeEnum,
+  getTaskTypeApi,
   updateTask
 } from "../../api/pmApi";
 import axios from "axios";
-import { extractInfo, isExternalTask, sortTaskTypeOptions } from "../classify/utils";
+import { extractInfo, extractEmplId, isExternalTask, sortTaskTypeOptions, sortWorkTypeOptions, workTypeDotColor, isPublicWorkType, isDesignWorkTypeItem, isPrimaryTaskType } from "../classify/utils";
+import PersonPicker from "../classify/components/PersonPicker.vue";
+import WorkerDetailModal from "../classify/workerDetailModal.vue";
 import AddTask from "../classify/addTask.vue";
 import {
   ElDialog,
@@ -139,20 +142,52 @@ const getCurrentPage = () => {
     });
   }
 
-  // 添加任务优先级筛选
-  if (form.value.priority) {
+  // 工作类型筛选（多选，按一级名称 like 拼接，与承接人/发起人一致）
+  if (form.value.workType?.length) {
     searchArr.push({
-      searchName: "priorityId",
-      searchType: "equals",
-      searchValue: form.value.priority
+      searchName: "workTypeName",
+      searchType: "like",
+      searchValue: form.value.workType.join("&#&")
     });
   }
-  // 添加任务状态筛选
-  if (form.value.status) {
+  // 需求发起人筛选（多选，与任务列表一致）
+  if (form.value.requester?.length) {
+    searchArr.push({
+      searchName: "contacter",
+      searchType: "like",
+      searchValue: extractEmplId(form.value.requester).join("&#&")
+    });
+  }
+  // 承接人筛选（多选）
+  if (form.value.assignee?.length) {
+    searchArr.push({
+      searchName: "worker",
+      searchType: "like",
+      searchValue: extractEmplId(form.value.assignee).join("&#&")
+    });
+  }
+  // 任务类型筛选（多选）
+  if (form.value.taskType?.length) {
+    searchArr.push({
+      searchName: "taskTypeId",
+      searchType: "like",
+      searchValue: form.value.taskType.join("&#&")
+    });
+  }
+  // 任务优先级筛选（多选）
+  if (form.value.priority?.length) {
+    searchArr.push({
+      searchName: "priorityId",
+      searchType: "like",
+      searchValue: form.value.priority.join("&#&")
+    });
+  }
+  // 任务状态筛选（多选）
+  if (form.value.status?.length) {
     searchArr.push({
       searchName: "statusId",
-      searchType: "equals",
-      searchValue: form.value.status
+      searchType: "like",
+      searchValue: form.value.status.join("&#&")
     });
   }
   // 添加任务主题筛选
@@ -244,16 +279,126 @@ if (route.query.tabName == 'worker') {
 watch(activeTab, val => {
   if (val) localStorage.setItem(MY_TAB_KEY, String(val));
 });
-const form = ref({
-  status: "",
-  priority: "",
-  workType: "",
-  requester: "",
-  assignee: "",
+// 两个 tab 各自独立的搜索条件，互不影响
+const makeForm = () => ({
+  status: [] as any[],
+  priority: [] as any[],
+  workType: [] as any[],
+  taskType: [] as any[],
+  requester: [] as any[],
+  assignee: [] as any[],
   range: "",
   topic: "",
   description: ""
 });
+// 两个 tab 的搜索条件分别持久化，刷新后保持
+const FILTER_KEYS = {
+  creator: "peidi-my-filter-creator",
+  worker: "peidi-my-filter-worker"
+};
+const toArr = (v: any) =>
+  Array.isArray(v) ? v : v === "" || v === null || v === undefined ? [] : [v];
+const loadSavedForm = (tab: "creator" | "worker") => {
+  try {
+    const raw = localStorage.getItem(FILTER_KEYS[tab]);
+    if (!raw) return makeForm();
+    const saved = JSON.parse(raw) || {};
+    // 兼容旧版本存的是单值（字符串）
+    return {
+      ...makeForm(),
+      ...saved,
+      status: toArr(saved.status),
+      priority: toArr(saved.priority),
+      workType: toArr(saved.workType),
+      taskType: toArr(saved.taskType),
+      requester: toArr(saved.requester),
+      assignee: toArr(saved.assignee)
+    };
+  } catch {
+    return makeForm();
+  }
+};
+const creatorForm = ref(loadSavedForm("creator"));
+const workerForm = ref(loadSavedForm("worker"));
+watch(
+  creatorForm,
+  v => localStorage.setItem(FILTER_KEYS.creator, JSON.stringify(v)),
+  { deep: true }
+);
+watch(
+  workerForm,
+  v => localStorage.setItem(FILTER_KEYS.worker, JSON.stringify(v)),
+  { deep: true }
+);
+const form = computed(() =>
+  activeTab.value === "worker" ? workerForm.value : creatorForm.value
+);
+// 切换 tab：各自独立的筛选保留，页码回到第 1 页（watch 会触发一次请求）
+const switchTab = (tab: "creator" | "worker") => {
+  if (activeTab.value === tab) return;
+  activeTab.value = tab;
+  if (currentPageNum.value !== 1) currentPageNum.value = 1;
+};
+
+// 工作类型（一级）选项：用于列表筛选，公共类型置顶
+const workTypeOptions = ref<any[]>([]);
+getTaskTypeApi({}).then((res: any) => {
+  const list = (res?.data || [])
+    .filter((i: any) => i.level == 1)
+    .map((i: any) => ({ ...i, level1: i.level1 || "" }));
+  workTypeOptions.value = sortWorkTypeOptions(list);
+});
+// 工作类型分组：与新建任务下拉一致（公共类型 / 设计部 / 其他部门类型）
+const workTypeGroups = computed(() => {
+  const pub: any[] = [];
+  const design: any[] = [];
+  const others: any[] = [];
+  workTypeOptions.value.forEach(item => {
+    if (isPublicWorkType(item)) pub.push(item);
+    else if (isDesignWorkTypeItem(item)) design.push(item);
+    else others.push(item);
+  });
+  return [
+    { label: "公共类型", options: pub },
+    { label: "设计部", options: design },
+    { label: "其他部门类型", options: others }
+  ].filter(g => g.options.length);
+});
+// 任务类型分组：常用 / 其他（与任务列表、新建任务一致）
+const taskTypeGroups = computed(() => {
+  const primary: any[] = [];
+  const others: any[] = [];
+  taskTypeEnum.value.forEach((item: any) => {
+    const name = String(item?.value || "").split("&")[0];
+    (isPrimaryTaskType(name) ? primary : others).push(item);
+  });
+  return [
+    { label: "常用任务类型", options: primary },
+    { label: "其他任务类型", options: others }
+  ].filter(g => g.options.length);
+});
+// 需求发起人 / 承接人选择（与任务列表一致：组织树选人、承接人弹窗）
+const requesterPickerVisible = ref(false);
+const requesterPickerSelected = computed(() =>
+  (form.value.requester || []).map((it: any) => ({
+    name: it.name || it.userName,
+    emplId: it.emplId || it.userId
+  }))
+);
+const onRequesterConfirm = (users: any[]) => {
+  form.value.requester = users.map(u => ({
+    name: u.name,
+    emplId: u.emplId,
+    avatar: u.avatar || ""
+  }));
+};
+const workerDetailModalRef = ref(null);
+const workerDetailModalRefresh = (data: any[]) => {
+  form.value.assignee = data || [];
+};
+/** 取工作类型一级名称（workTypeName 形如 "信息部需求/xxx#file"） */
+const workTypeLevel1 = (name: any) =>
+  String(name || "").split("/")[0].split("#")[0];
 
 // 仅分页/每页条数/切换变化自动请求；搜索条件变化需点击「搜索」
 watch([currentPageNum, pageSize, activeTab], () => {
@@ -311,16 +456,8 @@ const search = () => {
   console.log("搜索", form.value);
 };
 const clear = () => {
-  form.value = {
-    status: "",
-    priority: "",
-    workType: "",
-    requester: "",
-    assignee: "",
-    range: "",
-    topic: "",
-    description: ""
-  };
+  // 只清空当前 tab 的筛选条件
+  Object.assign(form.value, makeForm());
   // 清空是显式操作，整理条件后重新查询
   getCurrentPage();
 };
@@ -480,30 +617,80 @@ const allLength = ref(0);
       </el-tabs> -->
       <div class="seg-tabs">
         <button type="button" class="seg-tab" :class="{ active: activeTab == 'creator' }"
-          @click="activeTab = 'creator'">我发起的任务</button>
+          @click="switchTab('creator')">我发起的任务</button>
         <button type="button" class="seg-tab" :class="{ active: activeTab == 'worker' }"
-          @click="activeTab = 'worker'">分配给我的任务</button>
+          @click="switchTab('worker')">分配给我的任务</button>
       </div>
       <div class="filter-card">
       <el-form :model="form" label-position="top" class="filter-form">
         <el-row :gutter="16">
+          <el-col :xs="12" :sm="8" :md="6">
+            <el-form-item label="工作类型">
+              <el-select v-model="form.workType" placeholder="工作类型" multiple collapse-tags collapse-tags-tooltip clearable filterable>
+                <el-option-group v-for="group in workTypeGroups" :key="group.label" :label="group.label">
+                  <el-option v-for="item in group.options" :key="item.id" :label="item.level1" :value="item.level1">
+                    <span class="tt-option">
+                      <span class="tt-dot" :style="{ background: workTypeDotColor(item) }" />
+                      <span>{{ item.level1 }}</span>
+                    </span>
+                  </el-option>
+                </el-option-group>
+              </el-select>
+            </el-form-item>
+          </el-col>
           <el-col :xs="12" :sm="8" :md="6">
             <el-form-item label="任务主题">
               <el-input v-model="form.topic" placeholder="任务主题"></el-input>
             </el-form-item>
           </el-col>
           <el-col :xs="12" :sm="8" :md="6">
+            <el-form-item label="任务类型">
+              <el-select v-model="form.taskType" placeholder="任务类型" multiple collapse-tags collapse-tags-tooltip
+                clearable filterable>
+                <el-option-group v-for="group in taskTypeGroups" :key="group.label" :label="group.label">
+                  <el-option v-for="item in group.options" :key="item.id" :label="item.value?.split('&')[0]"
+                    :value="item.id">
+                    <span class="tt-option">
+                      <span class="tt-dot" :style="{ background: 'var(--el-color-primary)' }" />
+                      <span>{{ item.value?.split('&')[0] }}</span>
+                    </span>
+                  </el-option>
+                </el-option-group>
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :xs="12" :sm="8" :md="6">
             <el-form-item label="优先级">
-              <el-select v-model="form.priority" placeholder="优先级">
+              <el-select v-model="form.priority" placeholder="优先级" multiple collapse-tags collapse-tags-tooltip clearable>
                 <el-option v-for="item in priorityEnum" :label="item.value" :value="item.id"></el-option>
               </el-select>
             </el-form-item>
           </el-col>
           <el-col :xs="12" :sm="8" :md="6">
             <el-form-item label="任务状态">
-              <el-select v-model="form.status" placeholder="任务状态">
+              <el-select v-model="form.status" placeholder="任务状态" multiple collapse-tags collapse-tags-tooltip clearable>
                 <el-option v-for="item in taskStatus" :label="item.value" :value="item.id"></el-option>
               </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :xs="12" :sm="8" :md="6">
+            <el-form-item label="需求发起人">
+              <div class="filter-person">
+                <el-tag v-for="tag in form.requester" :key="tag.emplId || tag.name || tag.userId" :disable-transitions="false">
+                  {{ tag.name || tag.userName }}
+                </el-tag>
+                <el-button size="small" @click="requesterPickerVisible = true">+ 需求发起人</el-button>
+              </div>
+            </el-form-item>
+          </el-col>
+          <el-col :xs="12" :sm="8" :md="6">
+            <el-form-item label="承接人">
+              <div class="filter-person">
+                <el-tag v-for="tag in form.assignee" :key="tag.emplId || tag.name || tag.userId" :disable-transitions="false">
+                  {{ tag.name || tag.userName }}
+                </el-tag>
+                <el-button size="small" @click="workerDetailModalRef && workerDetailModalRef.handleShow()">+ 承接人</el-button>
+              </div>
             </el-form-item>
           </el-col>
           <el-col :xs="12" :sm="8" :md="6">
@@ -520,13 +707,23 @@ const allLength = ref(0);
         </div>
       </el-form>
       </div>
-      <el-table :row-class-name="tableRowClassName" :data="currentPage" style="
+      <el-table :row-class-name="tableRowClassName" :data="currentPage" :fit="false" style="
           width: 100%;
           color: #000;
           border: 1px solid #eee;
           border-radius: 8px;
         ">
-        <el-table-column prop="workTypeName" label="工作内容">
+        <el-table-column prop="workTypeName" label="工作类型" min-width="150">
+          <template #default="scope">
+            <span v-if="workTypeLevel1(scope.row.workTypeName)" class="work-type-cell">
+              <span class="wt-dot"
+                :style="{ background: workTypeDotColor({ level1: workTypeLevel1(scope.row.workTypeName) }) }" />
+              <span>{{ workTypeLevel1(scope.row.workTypeName) }}</span>
+            </span>
+            <span v-else>-</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="workTypeName" label="工作内容" min-width="120">
           <template #default="scope">
             <span>{{ (scope.row.workContent) }}</span>
           </template>
@@ -536,7 +733,7 @@ const allLength = ref(0);
             <Level :level="scope.row.priorityName" />
           </template>
         </el-table-column>
-        <el-table-column prop="title" label="任务主题">
+        <el-table-column prop="title" label="任务主题" min-width="180">
           <template #default="scope">
             <span class="clickable-topic" @click="
                 activeTab == 'worker'
@@ -545,13 +742,12 @@ const allLength = ref(0);
               ">{{ scope.row.title }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="contacters" label="需求发起人">
+        <el-table-column prop="contacters" label="需求发起人" min-width="150">
           <template #default="scope">
-            <span>{{
-              scope.row.contacters?.length
-              ? getAllName(scope.row.contacters)
-              : "-"
-              }}</span>
+            <el-tooltip v-if="scope.row.contacters?.length" :content="getAllName(scope.row.contacters)" placement="top">
+              <span class="cell-ellipsis">{{ getAllName(scope.row.contacters) }}</span>
+            </el-tooltip>
+            <span v-else>-</span>
           </template>
         </el-table-column>
         <el-table-column prop="workers" label="承接人" min-width="160">
@@ -570,12 +766,12 @@ const allLength = ref(0);
           </template>
         </el-table-column>
         <el-table-column prop="expectEndDate" label="期望完成时间" min-width="150"></el-table-column>
-        <el-table-column prop="endTime" label="交付时间">
+        <el-table-column prop="endTime" label="交付时间" min-width="120">
           <template #default="scope">
             <span>{{ scope.row.endTime ? scope.row.endTime : "-" }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="statusName" label="任务状态">
+        <el-table-column prop="statusName" label="任务状态" min-width="100">
           <template #default="scope">
             <span
               v-if="scope.row.statusName == '待沟通'"
@@ -587,7 +783,7 @@ const allLength = ref(0);
             <TaskStatus v-else :statusName="scope.row.statusName" />
           </template>
         </el-table-column>
-        <el-table-column prop="closeDescriptionExt" label="关闭原因">
+        <el-table-column prop="closeDescriptionExt" label="关闭原因" min-width="140">
           <template #default="scope">
             <el-tooltip class="item cursor-pointer" effect="dark" v-if="scope.row.closeDescriptionExt"
               :content="scope.row.closeDescriptionExt" placement="top">
@@ -651,6 +847,9 @@ const allLength = ref(0);
     </el-dialog>
     <CloseTask v-if="closeModalShow" v-model:closeModalShow="closeModalShow" :closeData="closeData"
       @refresh="getCurrentPage" />
+    <PersonPicker v-model="requesterPickerVisible" title="选择需求发起人" :selected="requesterPickerSelected"
+      @confirm="onRequesterConfirm" />
+    <WorkerDetailModal :workersData="form.assignee" @refresh="workerDetailModalRefresh" ref="workerDetailModalRef" />
   </div>
 </template>
 
@@ -760,8 +959,7 @@ const allLength = ref(0);
 }
 
 /* 快捷操作：和任务列表一致，按钮右对齐 */
-.op-btns {
-  display: flex;
+.op-btns {  display: flex;
   gap: 8px;
   align-items: center;
   justify-content: flex-end;
@@ -770,6 +968,54 @@ const allLength = ref(0);
 
 .op-btns .el-button + .el-button {
   margin-left: 0;
+}
+
+/* 需求发起人 / 承接人筛选：标签 + 添加按钮 */
+.filter-person {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+/* 表格单元格：单行省略（需求发起人等长文本列） */
+.cell-ellipsis {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+/* 工作类型筛选下拉：选项前圆点 */
+.tt-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  .tt-dot {
+    flex: 0 0 auto;
+    width: 6px;
+    height: 6px;
+    background: var(--el-color-primary);
+    border-radius: 50%;
+  }
+}
+
+/* 工作类型列：圆点 + 名称 */
+.work-type-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+
+  .wt-dot {
+    flex: 0 0 auto;
+    width: 6px;
+    height: 6px;
+    background: var(--el-color-primary);
+    border-radius: 50%;
+  }
 }
 
 .box-card {
