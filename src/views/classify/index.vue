@@ -189,15 +189,15 @@ const loadWorkTypeTabs = async () => {
   );
   activeTab.value = savedItem ? savedItem.id : workTypeEnum.value[0]?.id;
   getCurrentPage();
+  // 红点：页面加载时请求一次（与当前 Tab 无关）
+  getTaskUnassignedFun();
 };
 
 loadWorkTypeTabs();
  const taskUnassigned = ref([]);
 const getTaskUnassignedFun = () => {
-  getTaskUnassigned({
-    workTypeId: activeTab.value
-  }).then(res => {
-    console.log("res", res);
+  // 后端已按登录态返回“与我相关 + 未分配 + 未完成/未关闭”的工作类型，不需要再传参数
+  getTaskUnassigned().then(res => {
     if (res?.code == 200) {
       taskUnassigned.value = res?.data || [];
     }
@@ -499,7 +499,6 @@ watch(activeTab, val => {
   if (val !== undefined && val !== null && val !== "") {
     localStorage.setItem("peidi-task-activeTab", String(val));
   }
-  getTaskUnassignedFun();
 });
 const form = ref({
   status: "",
@@ -668,9 +667,7 @@ const renderTabLabel = (item) => {
       style: { background: workTypeDotColor(item) }
     }),
     h('span', { class: 'tab-label-text' }, item.showValue),
-    // 公共类型（个人事务/年度目标等）归属个人，hasExamine 是全局结果，
-    // 不能因为别人的待分配任务给所有人显示红点，这里不显示
-    !isPublicDept(item.deptId) &&
+    // hasExamine 已按当前登录人过滤（负责人/创建人/对接人），公共类型同样按“与我相关”显示
     taskUnassigned.value.includes(item.showValue)
       ? h('el-badge', { value: '', class: 'mark-badge' })
       : null
@@ -987,7 +984,7 @@ openTaskFromLink();
       layout="total, sizes, prev, pager, next, jumper" :total="allLength" />
     <el-dialog v-model="dialogFormVisible" :title="actionType == 'new' ? '添加新任务' : '修改任务'" width="1000px"
       top="4vh" :close-on-click-modal="false" class="add-task-edit-dialog">
-      <AddTask v-if="dialogFormVisible" @finish="getCurrentPage"
+      <AddTask v-if="dialogFormVisible" @finish="getCurrentPage(); getTaskUnassignedFun()"
         @close="dialogFormVisible = false; getTaskUnassignedFun();" :actionType="actionType" :taskData="taskData"
         :examine="true" :show-title="false" />
     </el-dialog>
@@ -1004,11 +1001,11 @@ openTaskFromLink();
         </div>
       </template>
     </el-dialog>
-    <TaskDetailModal @refresh="getCurrentPage" @closeModal="taskDetailModal.isVisible = false;"
+    <TaskDetailModal @refresh="getCurrentPage(); getTaskUnassignedFun()" @closeModal="taskDetailModal.isVisible = false;"
       v-if="taskDetailModal.isVisible" :taskDetail="taskDetailModal.taskDetail" :taskStatus="taskStatus">
     </TaskDetailModal>
     <CloseTask v-if="closeModalShow" v-model:closeModalShow="closeModalShow" :closeData="closeData"
-      @refresh="getCurrentPage" />
+      @refresh="getCurrentPage(); getTaskUnassignedFun()" />
     <WorkerDetailModal :workersData="form.assignee" @refresh="workerDetailModalRefresh" ref="workerDetailModalRef" />
     <PersonPicker
       v-model="requesterPickerVisible"
