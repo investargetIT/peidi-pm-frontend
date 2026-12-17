@@ -36,6 +36,7 @@ import Level from "../../components/Common/level.vue";
 import TaskStatus from "../../components/Common/taskStatus.vue";
 import { useRouter, useRoute } from "vue-router";
 import FileExcel from "@iconify-icons/ri/file-excel-2-line";
+import SettingIcon from "@iconify-icons/ri/settings-3-line";
 import CloseTask from "./closeTask.vue";
 import WorkerDetailModal from "./workerDetailModal.vue";
 import PersonPicker from "./components/PersonPicker.vue";
@@ -662,6 +663,118 @@ const getAllName = list => {
   return name;
 };
 
+// #region 自定义列（顺序 / 显示 / 固定），配置保存在 localStorage
+const TASK_COLUMNS_KEY = "peidi-task-columns";
+const DEFAULT_TASK_COLUMNS = [
+  { key: "workContent", label: "工作内容", show: true, fixed: "" },
+  { key: "priority", label: "优先级", show: true, fixed: "" },
+  { key: "title", label: "任务主题", show: true, fixed: "" },
+  { key: "contacters", label: "需求发起人", show: true, fixed: "" },
+  { key: "workers", label: "承接人", show: true, fixed: "" },
+  { key: "predictDuration", label: "预计工时", show: true, fixed: "" },
+  { key: "expectEndDate", label: "期望完成时间", show: true, fixed: "" },
+  { key: "status", label: "任务状态", show: true, fixed: "" },
+  { key: "closeReason", label: "关闭原因", show: true, fixed: "" },
+  { key: "actions", label: "快捷操作", show: true, fixed: "right" }
+];
+const loadTaskColumns = () => {
+  try {
+    const raw = localStorage.getItem(TASK_COLUMNS_KEY);
+    const saved = raw ? JSON.parse(raw) : null;
+    const savedArr = Array.isArray(saved) ? saved : [];
+    const defMap = new Map(DEFAULT_TASK_COLUMNS.map(c => [c.key, c]));
+    const out = [];
+    const used = new Set();
+    savedArr.forEach(item => {
+      const def = defMap.get(item && item.key);
+      if (!def || used.has(item.key)) return;
+      used.add(item.key);
+      const fixed = item && ["left", "right"].includes(item.fixed) ? item.fixed : "";
+      out.push({ key: def.key, label: def.label, show: item.show !== false, fixed });
+    });
+    DEFAULT_TASK_COLUMNS.forEach(def => {
+      if (!used.has(def.key)) out.push({ ...def });
+    });
+    return out;
+  } catch (e) {
+    return DEFAULT_TASK_COLUMNS.map(c => ({ ...c }));
+  }
+};
+const taskColumns = ref(loadTaskColumns());
+const saveTaskColumns = () => {
+  const data = taskColumns.value.map(c => ({
+    key: c.key,
+    show: c.show !== false,
+    fixed: c.fixed || ""
+  }));
+  localStorage.setItem(TASK_COLUMNS_KEY, JSON.stringify(data));
+};
+const columnDialogVisible = ref(false);
+// 弹窗草稿：只有点「保存」才应用到表格
+const dialogColumns = ref<any[]>([]);
+const openColumnDialog = () => {
+  dialogColumns.value = taskColumns.value.map(c => ({ ...c }));
+  columnDialogVisible.value = true;
+};
+const saveColumnConfig = () => {
+  taskColumns.value = dialogColumns.value.map(c => ({ ...c }));
+  saveTaskColumns();
+  columnDialogVisible.value = false;
+};
+const cancelColumnConfig = () => {
+  columnDialogVisible.value = false;
+};
+const moveColumn = (idx, dir) => {
+  const target = idx + dir;
+  if (target < 0 || target >= dialogColumns.value.length) return;
+  const arr = [...dialogColumns.value];
+  const item = arr.splice(idx, 1)[0];
+  arr.splice(target, 0, item);
+  dialogColumns.value = arr;
+};
+// 拖拽排序（原生 HTML5 drag & drop）
+const dragIdx = ref(-1);
+const dragStart = idx => {
+  dragIdx.value = idx;
+};
+const dragOver = idx => {
+  if (dragIdx.value === -1 || dragIdx.value === idx) return;
+  const arr = [...dialogColumns.value];
+  const item = arr.splice(dragIdx.value, 1)[0];
+  arr.splice(idx, 0, item);
+  dialogColumns.value = arr;
+  dragIdx.value = idx;
+};
+const dragEnd = () => {
+  dragIdx.value = -1;
+};
+const resetTaskColumns = () => {
+  dialogColumns.value = DEFAULT_TASK_COLUMNS.map(c => ({ ...c }));
+};
+const visibleTaskColumns = computed(() => {
+  const shown = taskColumns.value.filter(c => c.show !== false);
+  const left = shown.filter(c => c.fixed === "left");
+  const normal = shown.filter(c => !c.fixed);
+  const right = shown.filter(c => c.fixed === "right");
+  return [...left, ...normal, ...right];
+});
+// #endregion
+
+// 快捷操作列宽：按当前页最多可见按钮数动态计算（避免空/少量按钮也占很宽）
+const countRowActions = row => {
+  let n = 0;
+  if (!row.workers?.length && row.statusName != '已完成' && row.statusName != '已关闭') n++; // 分配
+  if (row.workers?.length && row.predictDuration) n++; // 已分配
+  if (row.statusName != '已完成' && row.statusName != '已关闭' && row.workers?.length) n++; // 完成
+  if (row.statusName != '已关闭') n++; // 关闭
+  return n;
+};
+const actionsColWidth = computed(() => {
+  const maxN = currentPage.value.reduce((m, r) => Math.max(m, countRowActions(r)), 0);
+  if (!maxN) return 80;
+  return Math.min(210, 24 + maxN * 62 + (maxN - 1) * 8);
+});
+
 const handleSortChange = ({ prop, order }) => {
   sortStr = [{
     sortName: prop,
@@ -842,6 +955,10 @@ openTaskFromLink();
           <div class="filter-actions-right">
             <el-button type="primary" icon="search" @click="getCurrentPage">搜索</el-button>
             <el-button icon="refresh" @click="clear">清空</el-button>
+            <el-button @click="openColumnDialog">
+              <span class="col-cfg-btn-icon"><IconifyIconOffline :icon="SettingIcon" /></span>
+              <span>自定义列</span>
+            </el-button>
           </div>
         </div>
       </el-form>
@@ -852,143 +969,145 @@ openTaskFromLink();
           border: 1px solid #eee;
           border-radius: 8px;
         " @sort-change="handleSortChange">
-        <el-table-column prop="workContent" label="工作内容" min-width="140">
-          <template #header="{ column }">
-            <el-tooltip :content="column.label" placement="top" :show-after="150">
-              <span class="th-title">{{ column.label }}</span>
-            </el-tooltip>
-          </template>
-          <template #default="scope">
-            <span>{{ (scope.row.workContent) }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column prop="priorityName" label="优先级" width="72" align="center">
-          <template #header="{ column }">
-            <el-tooltip :content="column.label" placement="top" :show-after="150">
-              <span class="th-title">{{ column.label }}</span>
-            </el-tooltip>
-          </template>
-          <template #default="scope">
-            <Level :level="scope.row.priorityName" />
-          </template>
-        </el-table-column>
-        <el-table-column prop="title" label="任务主题" min-width="240">
-          <template #header="{ column }">
-            <el-tooltip :content="column.label" placement="top" :show-after="150">
-              <span class="th-title">{{ column.label }}</span>
-            </el-tooltip>
-          </template>
-          <template #default="scope">
-            <span class="clickable-topic" @click="handleTopicClick(scope.row)">{{ scope.row.title }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column prop="contacters" label="需求发起人" min-width="150">
-          <template #header="{ column }">
-            <el-tooltip :content="column.label" placement="top" :show-after="150">
-              <span class="th-title">{{ column.label }}</span>
-            </el-tooltip>
-          </template>
-          <template #default="scope">
-            <span>{{
-              scope.row.contacters?.length
-              ? getAllName(scope.row.contacters)
-              : "-"
-              }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column prop="workers" label="承接人" min-width="160">
-          <template #header="{ column }">
-            <el-tooltip :content="column.label" placement="top" :show-after="150">
-              <span class="th-title">{{ column.label }}</span>
-            </el-tooltip>
-          </template>
-          <template #default="scope">
-            <div v-if="scope.row.workers?.length" class="worker-cell">
-              <span
-                v-for="(w, i) in scope.row.workers"
-                :key="w.userId || w.userName || i"
-                class="worker-chip"
-              >
-                {{ w.userName || w.name }}
-              </span>
-            </div>
-            <span v-else>-</span>
-          </template>
-        </el-table-column>
-        <el-table-column prop="predictDuration" label="预计工时" width="170" align="center" sortable="custom">
-          <template #header="{ column }">
-            <el-tooltip :content="column.label" placement="top" :show-after="150">
-              <span class="th-title">{{ column.label }}</span>
-            </el-tooltip>
-          </template>
-          <template #default="scope">
-            <span class="duration-cell">{{ formatDuration(scope.row.predictDuration) }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column prop="expectEndDate" label="期望完成时间" min-width="150" sortable="custom">
-          <template #header="{ column }">
-            <el-tooltip :content="column.label" placement="top" :show-after="150">
-              <span class="th-title">{{ column.label }}</span>
-            </el-tooltip>
-          </template>
-        </el-table-column>
-        <el-table-column prop="statusName" label="任务状态" min-width="100">
-          <template #header="{ column }">
-            <el-tooltip :content="column.label" placement="top" :show-after="150">
-              <span class="th-title">{{ column.label }}</span>
-            </el-tooltip>
-          </template>
-          <template #default="scope">
-            <TaskStatus :statusName="scope.row.statusName" />
-          </template>
-        </el-table-column>
-        <el-table-column prop="closeDescriptionExt" label="关闭原因" min-width="140">
-          <template #header="{ column }">
-            <el-tooltip :content="column.label" placement="top" :show-after="150">
-              <span class="th-title">{{ column.label }}</span>
-            </el-tooltip>
-          </template>
-          <template #default="scope">
-            <el-tooltip class="item cursor-pointer" effect="dark" v-if="scope.row.closeDescriptionExt"
-              :content="scope.row.closeDescriptionExt" placement="top">
+        <template v-for="col in visibleTaskColumns" :key="col.key">
+          <el-table-column v-if="col.key === 'workContent'" :fixed="col.fixed || undefined" prop="workContent" label="工作内容" min-width="140">
+            <template #header="{ column }">
+              <el-tooltip :content="column.label" placement="top" :show-after="150">
+                <span class="th-title">{{ column.label }}</span>
+              </el-tooltip>
+            </template>
+            <template #default="scope">
+              <span>{{ (scope.row.workContent) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="col.key === 'priority'" :fixed="col.fixed || undefined" prop="priorityName" label="优先级" width="72" align="center">
+            <template #header="{ column }">
+              <el-tooltip :content="column.label" placement="top" :show-after="150">
+                <span class="th-title">{{ column.label }}</span>
+              </el-tooltip>
+            </template>
+            <template #default="scope">
+              <Level :level="scope.row.priorityName" />
+            </template>
+          </el-table-column>
+          <el-table-column v-if="col.key === 'title'" :fixed="col.fixed || undefined" prop="title" label="任务主题" min-width="240">
+            <template #header="{ column }">
+              <el-tooltip :content="column.label" placement="top" :show-after="150">
+                <span class="th-title">{{ column.label }}</span>
+              </el-tooltip>
+            </template>
+            <template #default="scope">
+              <span class="clickable-topic" @click="handleTopicClick(scope.row)">{{ scope.row.title }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="col.key === 'contacters'" :fixed="col.fixed || undefined" prop="contacters" label="需求发起人" min-width="150">
+            <template #header="{ column }">
+              <el-tooltip :content="column.label" placement="top" :show-after="150">
+                <span class="th-title">{{ column.label }}</span>
+              </el-tooltip>
+            </template>
+            <template #default="scope">
               <span>{{
-                scope.row.closeDescriptionExt?.length > 20
-                ? scope.row.closeDescriptionExt.slice(0, 20) + '...'
-                : scope.row.closeDescriptionExt
+                scope.row.contacters?.length
+                ? getAllName(scope.row.contacters)
+                : "-"
                 }}</span>
-            </el-tooltip>
-            <span v-else>-</span>
-          </template>
-        </el-table-column>
-        <el-table-column fixed="right" prop="endDate" label="快捷操作" width="210">
-          <template #header="{ column }">
-            <el-tooltip :content="column.label" placement="top" :show-after="150">
-              <span class="th-title">{{ column.label }}</span>
-            </el-tooltip>
-          </template>
-          <template #default="scope">
-            <div class="flex op-btns">
-              <el-button size="small"
-                v-if="!scope.row.workers?.length && scope.row.statusName != '已完成' && scope.row.statusName != '已关闭'"
-                type="primary"
-                :disabled="!isSuperAdminUser &&(!canExamineTask(scope.row) || scope.row.statusName == '已关闭')"
-                @click="updateTaskFun(scope.row)">分配</el-button>
-              <el-tag v-if="scope.row.workers?.length && scope.row.predictDuration" type="primary" effect="light" round>
-                已分配
-              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="col.key === 'workers'" :fixed="col.fixed || undefined" prop="workers" label="承接人" min-width="160">
+            <template #header="{ column }">
+              <el-tooltip :content="column.label" placement="top" :show-after="150">
+                <span class="th-title">{{ column.label }}</span>
+              </el-tooltip>
+            </template>
+            <template #default="scope">
+              <div v-if="scope.row.workers?.length" class="worker-cell">
+                <span
+                  v-for="(w, i) in scope.row.workers"
+                  :key="w.userId || w.userName || i"
+                  class="worker-chip"
+                >
+                  {{ w.userName || w.name }}
+                </span>
+              </div>
+              <span v-else>-</span>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="col.key === 'predictDuration'" :fixed="col.fixed || undefined" prop="predictDuration" label="预计工时" width="170" align="center" sortable="custom">
+            <template #header="{ column }">
+              <el-tooltip :content="column.label" placement="top" :show-after="150">
+                <span class="th-title">{{ column.label }}</span>
+              </el-tooltip>
+            </template>
+            <template #default="scope">
+              <span class="duration-cell">{{ formatDuration(scope.row.predictDuration) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="col.key === 'expectEndDate'" :fixed="col.fixed || undefined" prop="expectEndDate" label="期望完成时间" min-width="150" sortable="custom">
+            <template #header="{ column }">
+              <el-tooltip :content="column.label" placement="top" :show-after="150">
+                <span class="th-title">{{ column.label }}</span>
+              </el-tooltip>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="col.key === 'status'" :fixed="col.fixed || undefined" prop="statusName" label="任务状态" min-width="100">
+            <template #header="{ column }">
+              <el-tooltip :content="column.label" placement="top" :show-after="150">
+                <span class="th-title">{{ column.label }}</span>
+              </el-tooltip>
+            </template>
+            <template #default="scope">
+              <TaskStatus :statusName="scope.row.statusName" />
+            </template>
+          </el-table-column>
+          <el-table-column v-if="col.key === 'closeReason'" :fixed="col.fixed || undefined" prop="closeDescriptionExt" label="关闭原因" min-width="140">
+            <template #header="{ column }">
+              <el-tooltip :content="column.label" placement="top" :show-after="150">
+                <span class="th-title">{{ column.label }}</span>
+              </el-tooltip>
+            </template>
+            <template #default="scope">
+              <el-tooltip class="item cursor-pointer" effect="dark" v-if="scope.row.closeDescriptionExt"
+                :content="scope.row.closeDescriptionExt" placement="top">
+                <span>{{
+                  scope.row.closeDescriptionExt?.length > 20
+                  ? scope.row.closeDescriptionExt.slice(0, 20) + '...'
+                  : scope.row.closeDescriptionExt
+                  }}</span>
+              </el-tooltip>
+              <span v-else>-</span>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="col.key === 'actions'" :fixed="col.fixed || undefined" prop="endDate" label="快捷操作" :width="actionsColWidth">
+            <template #header="{ column }">
+              <el-tooltip :content="column.label" placement="top" :show-after="150">
+                <span class="th-title">{{ column.label }}</span>
+              </el-tooltip>
+            </template>
+            <template #default="scope">
+              <div class="flex op-btns">
+                <el-button size="small"
+                  v-if="!scope.row.workers?.length && scope.row.statusName != '已完成' && scope.row.statusName != '已关闭'"
+                  type="primary"
+                  :disabled="!isSuperAdminUser &&(!canExamineTask(scope.row) || scope.row.statusName == '已关闭')"
+                  @click="updateTaskFun(scope.row)">分配</el-button>
+                <el-tag v-if="scope.row.workers?.length && scope.row.predictDuration" type="primary" effect="light" round>
+                  已分配
+                </el-tag>
 
-              <el-button size="small" @click="completeTask(scope.row)"
-                v-if="scope.row.statusName != '已完成' && scope.row.statusName != '已关闭' && scope.row.workers?.length"
-                :disabled="!isSuperAdminUser && (!canUpdateTaskStatus(scope.row) || scope.row.statusName == '待审核')">
-                完成
-              </el-button>
-              <el-button size="small" @click="closeTask(scope.row)" v-if="scope.row.statusName != '已关闭'"
-                :disabled="!isSuperAdminUser && (scope.row.statusName != '待处理' || !(canCloseTask(scope.row)) || (scope.row.workers?.length && scope.row.predictDuration))">
-                关闭
-              </el-button>
-            </div>
-          </template>
-        </el-table-column>
+                <el-button size="small" @click="completeTask(scope.row)"
+                  v-if="scope.row.statusName != '已完成' && scope.row.statusName != '已关闭' && scope.row.workers?.length"
+                  :disabled="!isSuperAdminUser && (!canUpdateTaskStatus(scope.row) || scope.row.statusName == '待审核')">
+                  完成
+                </el-button>
+                <el-button size="small" @click="closeTask(scope.row)" v-if="scope.row.statusName != '已关闭'"
+                  :disabled="!isSuperAdminUser && (scope.row.statusName != '待处理' || !(canCloseTask(scope.row)) || (scope.row.workers?.length && scope.row.predictDuration))">
+                  关闭
+                </el-button>
+              </div>
+            </template>
+          </el-table-column>
+        </template>
       </el-table>
     </el-card>
     <el-pagination class="pagination" v-model:current-page="currentPageNum" @current-change="changeCurrentPage"
@@ -1026,6 +1145,31 @@ openTaskFromLink();
       @confirm="onRequesterConfirm"
     />
     <ExportTaskDialog v-if="exportDialogShow" @close="exportDialogClose" />
+    <el-dialog v-model="columnDialogVisible" title="自定义列" width="600px" :close-on-click-modal="false">
+      <div class="col-cfg-tip">拖动左侧手柄调整列顺序（也可用 ↑ ↓），可设置显示与固定位置；点「保存」后才会应用到表格，配置保存在本机浏览器。固定的列会自动排到左侧 / 右侧。</div>
+      <div class="col-cfg-list">
+        <div v-for="(col, idx) in dialogColumns" :key="col.key" class="col-cfg-row"
+          :class="{ dragging: dragIdx === idx }" draggable="true"
+          @dragstart="dragStart(idx)" @dragover.prevent="dragOver(idx)" @dragend="dragEnd" @drop.prevent>
+          <span class="col-cfg-handle" title="拖动调整顺序">⋮⋮</span>
+          <div class="col-cfg-name">{{ col.label }}</div>
+          <el-switch v-model="col.show" />
+          <el-select v-model="col.fixed" class="col-cfg-fixed">
+            <el-option label="不固定" value="" />
+            <el-option label="固定在左" value="left" />
+            <el-option label="固定在右" value="right" />
+          </el-select>
+          <el-button size="small" :disabled="idx === 0" @click="moveColumn(idx, -1)">↑</el-button>
+          <el-button size="small" :disabled="idx === dialogColumns.length - 1" @click="moveColumn(idx, 1)">↓</el-button>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="resetTaskColumns">恢复默认</el-button>
+        <el-button @click="cancelColumnConfig">取消</el-button>
+        <el-button type="primary" @click="saveColumnConfig">保存</el-button>
+      </template>
+    </el-dialog>
+
   </div>
 </template>
 
@@ -1323,6 +1467,17 @@ openTaskFromLink();
   margin-left: 0;
 }
 
+.col-cfg-btn-icon {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 5px;
+
+  svg {
+    width: 15px;
+    height: 15px;
+  }
+}
+
 .export-btn-icon {
   display: inline-flex;
   margin-right: 6px;
@@ -1336,6 +1491,61 @@ openTaskFromLink();
 /* 修改/新增任务弹窗：压缩内边距，尽量一屏展示 */
 .add-task-edit-dialog :deep(.el-dialog__body) {
   padding: 12px 16px;
+}
+
+/* 自定义列弹窗 */
+.col-cfg-handle {
+  flex: 0 0 auto;
+  padding: 0 2px;
+  font-size: 14px;
+  line-height: 1;
+  color: #909399;
+  letter-spacing: -2px;
+  cursor: grab;
+  user-select: none;
+}
+
+.col-cfg-row.dragging {
+  opacity: 0.55;
+  outline: 1px dashed var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+}
+
+.col-cfg-tip {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  border: 1px solid var(--el-color-primary-light-7);
+  border-radius: 8px;
+}
+
+.col-cfg-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.col-cfg-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  background: #f7f9fc;
+  border-radius: 8px;
+}
+
+.col-cfg-name {
+  flex: 1 1 auto;
+  min-width: 90px;
+  font-weight: 600;
+  color: #1f2329;
+}
+
+.col-cfg-fixed {
+  width: 110px;
 }
 
 .op-btns {
