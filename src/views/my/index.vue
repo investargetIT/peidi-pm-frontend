@@ -553,9 +553,9 @@ const supervisorTags = (row: any) => {
   if (row?.taskManageUser && ids.includes(String(row.taskManageUser))) {
     tags.push("负责人");
   }
-  if (has(row?.creatorAds)) tags.push("发起主管");
-  if (has(row?.contacterAds)) tags.push("对接主管");
-  if (has(row?.workerAds)) tags.push("承接主管");
+  if (has(row?.creatorAds)) tags.push("创建人主管");
+  if (has(row?.contacterAds)) tags.push("需求发起人主管");
+  if (has(row?.workerAds)) tags.push("承接人主管");
   return tags;
 };
 
@@ -783,7 +783,7 @@ const allLength = ref(0);
           @click="switchTab('supervisor')">我负责/主管</button>
       </div>
       <div v-if="activeTab == 'supervisor'" class="tab-note">
-        这里展示我负责的任务，以及我下级发起、对接、承接的任务（任务主题前会标记我在该任务中的身份：负责人 / 发起主管 / 对接主管 / 承接主管）
+        这里展示我负责的任务，以及我下级创建、或作为需求发起人 / 承接人的任务。任务主题前的标记表示我在该任务中的身份。
       </div>
       <div class="filter-card">
       <el-form :model="form" label-position="top" class="filter-form">
