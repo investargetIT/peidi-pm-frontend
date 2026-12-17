@@ -160,9 +160,10 @@ const handleGenerateClick = async () => {
   Promise.all(promises)
     .then((results: any[]) => {
       const validImages: string[] = [];
+      const failedResponses: any[] = [];
 
       results.forEach(res => {
-        if (res.code === 200 && res.data) {
+        if (res?.code === 200 && res?.data) {
           let imageUrl = null;
 
           if (
@@ -181,7 +182,11 @@ const handleGenerateClick = async () => {
 
           if (imageUrl) {
             validImages.push(imageUrl);
+          } else {
+            failedResponses.push(res);
           }
+        } else {
+          failedResponses.push(res);
         }
       });
 
@@ -195,7 +200,10 @@ const handleGenerateClick = async () => {
           resultInfo.value = `生成完成，成功 ${successCount}/${configForm.number}`;
           ElMessage.success(resultInfo.value);
         } else {
-          resultInfo.value = `生成完成，成功 ${successCount}/${configForm.number}，失败 ${configForm.number - successCount}/${configForm.number}`;
+          const rawError = failedResponses
+            .map(res => JSON.stringify(res))
+            .join("；");
+          resultInfo.value = `生成完成，成功 ${successCount}/${configForm.number}，失败 ${configForm.number - successCount}/${configForm.number}；接口返回：${rawError}`;
           ElMessage.warning(resultInfo.value);
         }
 
@@ -216,13 +224,25 @@ const handleGenerateClick = async () => {
             console.error("更新图片记录失败:", error);
           });
       } else {
-        resultInfo.value = "生成失败：所有请求均未返回有效结果";
-        ElMessage.error("生成失败：所有请求均未返回有效结果");
+        const rawError = failedResponses.length
+          ? failedResponses.map(res => JSON.stringify(res)).join("；")
+          : "所有请求均未返回有效结果";
+        console.error("生图接口返回:", failedResponses);
+        resultInfo.value = `生成失败：${rawError}`;
+        ElMessage.error(resultInfo.value);
       }
     })
     .catch((error: any) => {
-      console.error("请求失败:", error);
-      ElMessage.error(error.message || `生成失败：${error.toString()}`);
+      const rawError = error?.response?.data ?? error;
+      console.error("生图接口报错:", rawError);
+      const rawText =
+        typeof rawError === "string"
+          ? rawError
+          : rawError instanceof Error
+            ? rawError.message
+            : JSON.stringify(rawError);
+      resultInfo.value = `生成失败：${rawText}`;
+      ElMessage.error(resultInfo.value);
     })
     .finally(() => {
       loading.value = false;
