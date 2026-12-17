@@ -440,14 +440,6 @@ const saveMyColumnConfig = () => {
 const cancelMyColumnConfig = () => {
   myColumnDialogVisible.value = false;
 };
-const moveMyColumn = (idx, dir) => {
-  const target = idx + dir;
-  if (target < 0 || target >= myDialogColumns.value.length) return;
-  const arr = [...myDialogColumns.value];
-  const item = arr.splice(idx, 1)[0];
-  arr.splice(target, 0, item);
-  myDialogColumns.value = arr;
-};
 const myDragIdx = ref(-1);
 const myDragStart = idx => {
   myDragIdx.value = idx;
@@ -1039,7 +1031,7 @@ const allLength = ref(0);
     <PersonPicker v-model="requesterPickerVisible" title="选择需求发起人" :selected="requesterPickerSelected"
       @confirm="onRequesterConfirm" />
     <el-dialog v-model="myColumnDialogVisible" title="自定义列" width="600px" :close-on-click-modal="false">
-      <div class="col-cfg-tip">拖动左侧手柄调整列顺序（也可用 ↑ ↓），可设置显示与固定位置；点「保存」后才会应用到表格，配置按 tab 分别保存在本机浏览器。固定的列会自动排到左侧 / 右侧。</div>
+      <div class="col-cfg-tip">拖动手柄排序，可设置显示与固定；保存后生效，配置按 tab 分别保存在本机。</div>
       <div class="col-cfg-list">
         <div v-for="(col, idx) in myDialogColumns" :key="col.key" class="col-cfg-row"
           :class="{ dragging: myDragIdx === idx }" draggable="true"
@@ -1052,8 +1044,6 @@ const allLength = ref(0);
             <el-option label="固定在左" value="left" />
             <el-option label="固定在右" value="right" />
           </el-select>
-          <el-button size="small" :disabled="idx === 0" @click="moveMyColumn(idx, -1)">↑</el-button>
-          <el-button size="small" :disabled="idx === myDialogColumns.length - 1" @click="moveMyColumn(idx, 1)">↓</el-button>
         </div>
       </div>
       <template #footer>

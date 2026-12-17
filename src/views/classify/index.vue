@@ -724,14 +724,6 @@ const saveColumnConfig = () => {
 const cancelColumnConfig = () => {
   columnDialogVisible.value = false;
 };
-const moveColumn = (idx, dir) => {
-  const target = idx + dir;
-  if (target < 0 || target >= dialogColumns.value.length) return;
-  const arr = [...dialogColumns.value];
-  const item = arr.splice(idx, 1)[0];
-  arr.splice(target, 0, item);
-  dialogColumns.value = arr;
-};
 // 拖拽排序（原生 HTML5 drag & drop）
 const dragIdx = ref(-1);
 const dragStart = idx => {
@@ -1146,7 +1138,7 @@ openTaskFromLink();
     />
     <ExportTaskDialog v-if="exportDialogShow" @close="exportDialogClose" />
     <el-dialog v-model="columnDialogVisible" title="自定义列" width="600px" :close-on-click-modal="false">
-      <div class="col-cfg-tip">拖动左侧手柄调整列顺序（也可用 ↑ ↓），可设置显示与固定位置；点「保存」后才会应用到表格，配置保存在本机浏览器。固定的列会自动排到左侧 / 右侧。</div>
+      <div class="col-cfg-tip">拖动手柄排序，可设置显示与固定；保存后生效，配置保存在本机。</div>
       <div class="col-cfg-list">
         <div v-for="(col, idx) in dialogColumns" :key="col.key" class="col-cfg-row"
           :class="{ dragging: dragIdx === idx }" draggable="true"
@@ -1159,8 +1151,6 @@ openTaskFromLink();
             <el-option label="固定在左" value="left" />
             <el-option label="固定在右" value="right" />
           </el-select>
-          <el-button size="small" :disabled="idx === 0" @click="moveColumn(idx, -1)">↑</el-button>
-          <el-button size="small" :disabled="idx === dialogColumns.length - 1" @click="moveColumn(idx, 1)">↓</el-button>
         </div>
       </div>
       <template #footer>
