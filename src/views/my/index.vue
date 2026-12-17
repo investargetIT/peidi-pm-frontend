@@ -130,19 +130,18 @@ const getAllCateFun = () => {
   });
 };
 
+// 表格 loading：切换 tab / 搜索时给出明确反馈，避免以为没切成功
+const tableLoading = ref(false);
+let pageSeq = 0;
+
 const getCurrentPage = () => {
   console.log("form.value", form.value);
-  const isSupervisorTab = activeTab.value === "supervisor";
+  const seq = ++pageSeq;
+  tableLoading.value = true;
+  // 统一走 role 模式：creator / worker / myScope（我负责的 + 我下级发起/对接/承接的）
+  // role 模式下不传 userId，后端从登录态识别当前人
+  const roleParam = activeTab.value === "supervisor" ? "myScope" : activeTab.value;
   let searchArr: any = [];
-  // 后端目前只支持 role=supervisor（且必须传 userId）；
-  // 「我发起 / 我承接」继续按 creator/worker like 查询
-  if (!isSupervisorTab) {
-    searchArr.push({
-      searchName: activeTab.value, // creator | worker
-      searchType: "like",
-      searchValue: ddUserInfo.userid
-    });
-  }
 
   // 工作类型筛选（多选，按一级名称 like 拼接，与承接人/发起人一致）
   if (form.value.workType?.length) {
@@ -214,33 +213,32 @@ const getCurrentPage = () => {
   getTaskPage({
     pageNo: Number(currentPageNum.value),
     pageSize: Number(pageSize.value),
-    userId: ddUserInfo?.userid || "",
-    // 只有「我主管」走后端 role=supervisor（后端要求显式 userId）
-    ...(isSupervisorTab ? { role: "supervisor" } : {}),
+    role: roleParam,
     searchStr: JSON.stringify(searchArr),
     sortStr: JSON.stringify([{ "sortName": "expectEndDate", "sortType": "desc" }])
-  }).then(res => {
-    if (res?.code) {
-      const total = res?.data?.total || 0;
-      const pages = Math.max(1, Math.ceil(total / Number(pageSize.value)));
-      // 页码越界兜底，和任务列表一致
-      if (total > 0 && currentPageNum.value > pages) {
-        currentPageNum.value = pages;
-        return;
+  })
+    .then(res => {
+      if (seq !== pageSeq) return;
+      if (res?.code) {
+        const total = res?.data?.total || 0;
+        const pages = Math.max(1, Math.ceil(total / Number(pageSize.value)));
+        // 页码越界兜底，和任务列表一致
+        if (total > 0 && currentPageNum.value > pages) {
+          currentPageNum.value = pages;
+          return;
+        }
+        if (total === 0 && currentPageNum.value !== 1) {
+          currentPageNum.value = 1;
+          return;
+        }
+        currentPage.value = res?.data?.records || [];
+        allLength.value = total;
       }
-      if (total === 0 && currentPageNum.value !== 1) {
-        currentPageNum.value = 1;
-        return;
-      }
-      currentPage.value = res?.data?.records || [];
-      currentPage.value.map(item => {
-        item.workerAds = [
-          { userId: extractInfo(item.workTypeName).workerMasterId }
-        ];
-      });
-      allLength.value = total;
-    }
-  });
+    })
+    .catch(() => {})
+    .finally(() => {
+      if (seq === pageSeq) tableLoading.value = false;
+    });
 };
 
 // getAllCateFun();
@@ -276,7 +274,7 @@ const rules = ref({
 const MY_TAB_KEY = "peidi-my-activeTab";
 const savedTab = localStorage.getItem(MY_TAB_KEY);
 const activeTab = ref(
-  savedTab === "worker" || savedTab === "supervisor" ? savedTab : "creator"
+  savedTab === "worker" || savedTab === "creator" || savedTab === "supervisor" ? savedTab : "worker"
 );
 if (route.query.tabName == 'worker') {
   activeTab.value = 'worker'
@@ -439,7 +437,12 @@ const supervisorTags = (row: any) => {
   const has = (arr: any[]) =>
     (arr || []).some(a => ids.includes(String(a?.userId)));
   const tags: string[] = [];
+  // 负责人（task_manage_user）
+  if (row?.taskManageUser && ids.includes(String(row.taskManageUser))) {
+    tags.push("负责人");
+  }
   if (has(row?.creatorAds)) tags.push("发起主管");
+  if (has(row?.contacterAds)) tags.push("对接主管");
   if (has(row?.workerAds)) tags.push("承接主管");
   return tags;
 };
@@ -660,12 +663,15 @@ const allLength = ref(0);
         <el-tab-pane v-for="item in workTypeEnum" :label="item.showValue" :name="item.id"></el-tab-pane>
       </el-tabs> -->
       <div class="seg-tabs">
-        <button type="button" class="seg-tab" :class="{ active: activeTab == 'creator' }"
-          @click="switchTab('creator')">我发起</button>
         <button type="button" class="seg-tab" :class="{ active: activeTab == 'worker' }"
           @click="switchTab('worker')">我承接</button>
+        <button type="button" class="seg-tab" :class="{ active: activeTab == 'creator' }"
+          @click="switchTab('creator')">我发起</button>
         <button type="button" class="seg-tab" :class="{ active: activeTab == 'supervisor' }"
-          @click="switchTab('supervisor')">我主管</button>
+          @click="switchTab('supervisor')">我负责/主管</button>
+      </div>
+      <div v-if="activeTab == 'supervisor'" class="tab-note">
+        这里展示我负责的任务，以及我下级发起、对接、承接的任务（任务主题前会标记我在该任务中的身份：负责人 / 发起主管 / 对接主管 / 承接主管）
       </div>
       <div class="filter-card">
       <el-form :model="form" label-position="top" class="filter-form">
@@ -753,7 +759,7 @@ const allLength = ref(0);
         </div>
       </el-form>
       </div>
-      <el-table :row-class-name="tableRowClassName" :data="currentPage" :fit="false" style="
+      <el-table v-loading="tableLoading" :row-class-name="tableRowClassName" :data="currentPage" :fit="false" style="
           width: 100%;
           color: #000;
           border: 1px solid #eee;
@@ -790,6 +796,14 @@ const allLength = ref(0);
                   ? updateMyTask(scope.row)
                   : handleTopicClick(scope.row)
               ">{{ scope.row.title }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="description" label="任务描述" min-width="200">
+          <template #default="scope">
+            <el-tooltip v-if="scope.row.description" :content="scope.row.description" placement="top">
+              <span class="desc-clamp">{{ scope.row.description }}</span>
+            </el-tooltip>
+            <span v-else>-</span>
           </template>
         </el-table-column>
         <el-table-column prop="contacters" label="需求发起人" min-width="150">
@@ -846,7 +860,7 @@ const allLength = ref(0);
             <span v-else>-</span>
           </template>
         </el-table-column>
-        <el-table-column fixed="right" label="快捷操作" width="180">
+        <el-table-column label="快捷操作" width="180">
           <template #default="scope">
             <div class="flex op-btns">
             <el-button size="small" @click="completeTask(scope.row)"
@@ -1035,6 +1049,18 @@ const allLength = ref(0);
   align-items: center;
 }
 
+/* 任务描述：最多展示 3 行，超出省略（hover tooltip 看全文） */
+.desc-clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.5;
+}
+
 /* 表格单元格：单行省略（需求发起人等长文本列） */
 .cell-ellipsis {
   display: inline-block;
@@ -1094,6 +1120,18 @@ const allLength = ref(0);
 }
 
 /* 顶部切换：与任务列表胶囊 Tab 一致 */
+/* 下属任务说明条 */
+.tab-note {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  border: 1px solid var(--el-color-primary-light-7);
+  border-radius: 8px;
+}
+
 .seg-tabs {
   display: flex;
   gap: 8px;

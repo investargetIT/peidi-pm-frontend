@@ -274,8 +274,14 @@ const getAllCateFun = () => {
 };
 let sortStr = [{"sortName":"expectEndDate","sortType":"desc"}];
 
+// 表格 loading：切 tab / 搜索 / 翻页时给出反馈
+const tableLoading = ref(false);
+let pageSeq = 0;
+
 const getCurrentPage = () => {
   console.log("form.value", form.value);
+  const seq = ++pageSeq;
+  tableLoading.value = true;
   let searchArr: any = [];
   // 添加worktype的筛选
   if (activeTab.value) {
@@ -355,23 +361,29 @@ const getCurrentPage = () => {
     userId: ddUserInfo?.userid || "",
     searchStr: JSON.stringify(searchArr),
     sortStr: JSON.stringify(sortStr)
-  }).then(res => {
-    if (res?.code) {
-      const total = res?.data?.total || 0;
-      const pages = Math.max(1, Math.ceil(total / Number(pageSize.value)));
-      // 页码越界兜底：超出总页数回到最后一页；无数据回到第 1 页（会触发 watch 重新请求）
-      if (total > 0 && currentPageNum.value > pages) {
-        currentPageNum.value = pages;
-        return;
+  })
+    .then(res => {
+      if (seq !== pageSeq) return;
+      if (res?.code) {
+        const total = res?.data?.total || 0;
+        const pages = Math.max(1, Math.ceil(total / Number(pageSize.value)));
+        // 页码越界兜底：超出总页数回到最后一页；无数据回到第 1 页（会触发 watch 重新请求）
+        if (total > 0 && currentPageNum.value > pages) {
+          currentPageNum.value = pages;
+          return;
+        }
+        if (total === 0 && currentPageNum.value !== 1) {
+          currentPageNum.value = 1;
+          return;
+        }
+        allLength.value = total;
+        currentPage.value = res?.data?.records || [];
       }
-      if (total === 0 && currentPageNum.value !== 1) {
-        currentPageNum.value = 1;
-        return;
-      }
-      allLength.value = total;
-      currentPage.value = res?.data?.records || [];
-    }
-  });
+    })
+    .catch(() => {})
+    .finally(() => {
+      if (seq === pageSeq) tableLoading.value = false;
+    });
 };
 
 // getAllCateFun();
@@ -834,7 +846,7 @@ openTaskFromLink();
         </div>
       </el-form>
       </div>
-      <el-table :data="currentPage" :fit="false" style="
+      <el-table v-loading="tableLoading" :data="currentPage" :fit="false" style="
           width: 100%;
           color: #000;
           border: 1px solid #eee;
