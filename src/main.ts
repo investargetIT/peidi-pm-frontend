@@ -24,6 +24,8 @@ import "./assets/iconfont/iconfont.css";
 
 // 导入自定义el-tabs样式
 import "./style/pd-el-tabs.scss";
+// 任务系统专属样式（仅 body.task-system 下生效，不影响其它路由）
+import "./style/task-system.scss";
 
 const app = createApp(App);
 
@@ -58,6 +60,9 @@ import VueTippy from "vue-tippy";
 app.use(VueTippy);
 
 getPlatformConfig(app).then(async config => {
+  // 保存初始 URL 供调试浮层使用
+  localStorage.setItem("debug_initial_url", window.location.href);
+
   setupStore(app);
   app.use(router);
   await router.isReady();

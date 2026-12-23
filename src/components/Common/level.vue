@@ -20,24 +20,27 @@ const { level } = defineProps(["level"]);
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
+  min-width: 34px;
   height: 22px;
-  font-weight: 500;
-  border-radius: 10px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 6px;
 }
 
+/* 单色系：灰 → 主色浅底 → 主色实底，用深浅表达轻重 */
 .low {
-  color: #000;
-  background-color: #f2f2f3;
+  color: #8c8c8c;
+  background-color: #f2f3f5;
 }
 
 .middle {
-  color: #1a1818;
-  background-color: #d6d6e7;
+  color: var(--el-color-primary);
+  background-color: var(--el-color-primary-light-9);
 }
 
 .high {
   color: #fff;
-  background-color: #f23c3e;
+  background-color: var(--el-color-primary);
 }
 </style>

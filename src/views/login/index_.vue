@@ -6,6 +6,7 @@ import { message } from "@/utils/message";
 import { useUserStoreHook } from "../../store/modules/user";
 import { storageLocal } from "@pureadmin/utils";
 import { getUserCheck } from "../../api/user";
+import { updateUserDisplay } from "@/utils/auth";
 import { decryptMessage, encryptMessage } from "./utils/cryptojs";
 
 const route = useRoute();
@@ -27,20 +28,33 @@ const getKeyFromUrl = () => {
 const queryKey = getKeyFromUrl();
 
 onMounted(() => {
-  // const userInfo = storageLocal().getItem("peidi-userInfo");
+  const stored = storageLocal().getItem<{
+    username?: string;
+    password?: string;
+    site?: string;
+  }>("peidi-userInfo");
+  // 结构不完整（脏数据 / 存了空账号密码）一律视为没记住
   let userInfo: { username: string; password: string; site?: string } | null =
-    storageLocal().getItem("peidi-userInfo") || null;
+    stored?.username && stored?.password
+      ? {
+          username: stored.username,
+          password: stored.password,
+          site: stored.site
+        }
+      : null;
 
   console.log("queryKey", queryKey);
 
-  // 如果有记住密码的参数，就按照参数来处理
+  // 门户勾选「记住我」：落盘账号密码；取消勾选：清除
   if (queryKey.key3) {
     const isRemember = decryptMessage(queryKey.key3);
     console.log("isRemember", isRemember);
-    if (isRemember === "true") {
+    const rememberedUsername = decryptMessage(queryKey.key1 || "");
+    const rememberedPassword = decryptMessage(queryKey.key2 || "");
+    if (isRemember === "true" && rememberedUsername && rememberedPassword) {
       storageLocal().setItem("peidi-userInfo", {
-        username: decryptMessage(queryKey.key1 || ""),
-        password: decryptMessage(queryKey.key2 || ""),
+        username: rememberedUsername,
+        password: rememberedPassword,
         site: null
       });
     } else {
@@ -48,13 +62,24 @@ onMounted(() => {
     }
   }
 
+  // 本次登录用的是不是「记住的密码」（URL 没带账号密码时才成立）
+  const fromRemembered = !(queryKey.key1 && queryKey.key2);
+
   // username and password
   if (queryKey.key1 && queryKey.key2) {
     const username = decryptMessage(queryKey.key1);
     const password = decryptMessage(queryKey.key2);
     userInfo = { username, password };
+    // 门户没带 key3：若和记住的账号不是同一个，清掉旧凭据，避免下次静默登录成上一个用户
+    if (!queryKey.key3) {
+      const remembered = storageLocal().getItem<{ username?: string }>(
+        "peidi-userInfo"
+      );
+      if (remembered && remembered.username !== username) {
+        storageLocal().removeItem("peidi-userInfo");
+      }
+    }
   }
-  console.log("userInfo", userInfo);
 
   if (userInfo) {
     useUserStoreHook()
@@ -65,14 +90,26 @@ onMounted(() => {
       })
       .then(res => {
         if (res.success) {
-          return getUserCheck(res?.data)
+          // 首屏网络抖动时 user-check 失败会导致 ddUserInfo 缺失（角色被误判成员工），重试两次
+          const fetchUserCheckWithRetry = (token: string, retry = 2): Promise<any> =>
+            getUserCheck(token).catch((error: any) => {
+              if (retry > 0) {
+                return new Promise(resolve => setTimeout(resolve, 500)).then(
+                  () => fetchUserCheckWithRetry(token, retry - 1)
+                );
+              }
+              throw error;
+            });
+          return fetchUserCheckWithRetry(res?.data)
             .then((res: any) => {
               // 模拟出Web端的ddUserInfo对象
               localStorage.setItem(
                 "ddUserInfo",
                 JSON.stringify({
                   ...res?.data,
-                  userid: res?.data?.id,
+                  // 任务系统的 userId 存的是钉钉 userid（dingId）；
+                  // 个别员工没有绑定钉钉（dingId 为 null），退回用内部 id，否则"分配给我的"永远查不到
+                  userid: res?.data?.dingId || res?.data?.id,
                   dept_id_list: [res?.data?.deptId],
                   name: res?.data?.username
                 })
@@ -84,6 +121,12 @@ onMounted(() => {
                   ...res?.data
                 })
               );
+              // 换号登录时刷新右上角人名/头像，避免残留上一个账号的显示
+              updateUserDisplay({
+                username:
+                  res?.data?.username || res?.data?.name || "",
+                avatar: res?.data?.avatarUrl || ""
+              });
             })
             .catch((error: any) => {
               console.error("获取用户信息失败:", error);
@@ -98,14 +141,50 @@ onMounted(() => {
             const redirectPath = localStorage.getItem("redirectPath") || "/";
             if (redirectPath.includes("/examination")) {
               return initRouter().then(() => {
-                router.push("/examination");
+                // 解析原始路径的 query 参数，加上 firstLogin 标记
+                const redirectUrl = new URL(redirectPath, window.location.origin);
+                const query: Record<string, string> = {};
+                redirectUrl.searchParams.forEach((value, key) => {
+                  query[key] = value;
+                });
+                query.firstLogin = "true";
+                router.push({
+                  path: "/examination",
+                  query
+                });
               });
             } else if (redirectPath.includes("/aiDrawingApp")) {
               return initRouter().then(() => {
+                // 解析原始路径的 query 参数，加上 firstLogin 标记
+                const redirectUrl = new URL(redirectPath, window.location.origin);
+                const query: Record<string, string> = {};
+                redirectUrl.searchParams.forEach((value, key) => {
+                  query[key] = value;
+                });
+                query.firstLogin = "true";
                 router.push({
                   path: "/aiDrawingApp",
-                  query: { firstLogin: "true" }
+                  query
                 });
+              });
+            } else if (redirectPath.includes("/workHoursBoard")) {
+              return initRouter().then(() => {
+                // 解析原始路径的 query 参数，加上 firstLogin 标记
+                const redirectUrl = new URL(redirectPath, window.location.origin);
+                const query: Record<string, string> = {};
+                redirectUrl.searchParams.forEach((value, key) => {
+                  query[key] = value;
+                });
+                query.firstLogin = "true";
+                router.push({
+                  path: "/workHoursBoard",
+                  query
+                });
+              });
+            } else if (redirectPath.includes("/index")) {
+              // 任务消息链接：登录后按原完整路径回去（带 taskId/detailId）
+              return initRouter().then(() => {
+                router.push(redirectPath);
               });
             } else if (route.query.tabName == "worker") {
               return initRouter().then(() => {
@@ -124,6 +203,10 @@ onMounted(() => {
           }
         } else {
           message("登录失败", { type: "error" });
+          // 记住的密码已失效（改密 / 账号被禁用等）：先清掉，避免每次打开都拿废凭据失败一次
+          if (fromRemembered) {
+            storageLocal().removeItem("peidi-userInfo");
+          }
           window.location.href = `https://login.peidigroup.cn/#/login?source=${encryptMessage(window.location.href)}`;
         }
       });

@@ -77,6 +77,13 @@ export const getUserCheck = token => {
   );
 };
 
+/** 修改密码（identifier 为 user-check 返回的用户 id） */
+export const updateUserPassword = (data?: object) => {
+  return http.request("post", commonUrlApi("/user/update-password"), {
+    data
+  });
+};
+
 // 获取基地信息
 export const getUserSite = () => {
   return http.request(

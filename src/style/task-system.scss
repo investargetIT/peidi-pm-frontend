@@ -1,0 +1,116 @@
+/**
+ * 任务系统专属样式
+ * 仅作用于 /index、/my/index、/addTask/index 三个路由（body.task-system），
+ * 不影响绩效、AI 绘图等其它路由。
+ */
+
+/* Geist —— Vercel 官方字体，项目已自带（SIL OFL 开源可商用），仅含拉丁字母/数字 */
+@font-face {
+  font-family: "Geist";
+  src: url("../views/aiDrawingPro/assets/font/Geist-Regular.ttf")
+    format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+body.task-system {
+  /* ---------- 字号：全局被压到 12px，这里恢复 14px ---------- */
+  --el-font-size-base: 14px !important;
+  --el-font-size-small: 12px !important;
+  --el-font-size-large: 16px !important;
+  --el-font-size-extra-large: 18px !important;
+
+  /* ---------- 字体：英文/数字 Geist，中文走系统高清黑体 ---------- */
+  --el-font-family:
+    "Geist", "MiSans", "HarmonyOS Sans SC", "PingFang SC",
+    "Microsoft YaHei UI", "Microsoft YaHei", "Hiragino Sans GB", system-ui,
+    -apple-system, Arial, sans-serif;
+  font-family: var(--el-font-family);
+  text-rendering: auto;
+  -webkit-font-smoothing: antialiased;
+
+  /* 任务系统内弹窗标题统一加粗 */
+  .el-dialog__title {
+    font-weight: 700;
+    color: #1f2329;
+  }
+
+  /* ---------- 主题色：任务系统专用 #4870FD ---------- */
+  --el-color-primary: #4870fd;
+  --el-color-primary-light-3: #7f9bfe;
+  --el-color-primary-light-5: #a4b8fe;
+  --el-color-primary-light-7: #c8d4fe;
+  --el-color-primary-light-8: #dae2ff;
+  --el-color-primary-light-9: #edf1ff;
+  --el-color-primary-dark-2: #3a5aca;
+
+  /* 表格/下拉保持紧凑但清晰 */
+  .el-table {
+    font-size: 13px !important;
+  }
+
+  .el-select__wrapper {
+    font-size: 14px !important;
+  }
+
+  /* ---------- 侧边栏：浅色 + 主题色圆角激活胶囊 ---------- */
+  .sidebar-container {
+    background: #fff !important;
+    border-right: 1px solid var(--pure-border-color);
+    box-shadow: 2px 0 8px rgb(0 21 41 / 4%);
+
+    .el-menu {
+      background: transparent !important;
+    }
+
+    .submenu-title-noDropdown {
+      color: #4b5563 !important;
+
+      &:hover {
+        color: var(--el-color-primary) !important;
+        background: transparent !important;
+      }
+    }
+
+    .is-active.submenu-title-noDropdown.outer-most {
+      color: #fff !important;
+
+      &::before {
+        background-color: var(--el-color-primary) !important;
+        border-radius: 8px !important;
+      }
+
+      > * {
+        color: #fff !important;
+      }
+    }
+  }
+
+  .sidebar-logo-container {
+    background: #fff !important;
+
+    .sidebar-title {
+      color: #1f2329 !important;
+    }
+  }
+}
+
+/* ---------- 表格表头：不换行；普通表头不预留省略空间，列宽由各列 min-width 保证 ---------- */
+body.task-system {
+  .el-table th.el-table__cell > .cell {
+    white-space: nowrap;
+  }
+
+  .el-table th.el-table__cell .th-title {
+    display: inline-block;
+    max-width: none;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  /* 可排序列仍为排序箭头预留空间（与页面内 scoped 规则保持一致） */
+  .el-table th.el-table__cell.is-sortable .th-title {
+    max-width: calc(100% - 18px);
+  }
+}

@@ -73,6 +73,18 @@ const handleModelChange = () => {
     item => item.modelName === aiModel.value
   ).imageNumber[0];
 };
+
+const handleSizeRatioChange = (type: "size" | "ratio") => {
+  if (aiModel.value !== "openai/gpt-image-2") return;
+
+  if (type === "size" && configForm.size !== "自动") {
+    // 选择了具体尺寸，把宽高比设为自动
+    configForm.ratio = "自动";
+  } else if (type === "ratio" && configForm.ratio !== "自动") {
+    // 选择了具体宽高比，把尺寸设为自动
+    configForm.size = "自动";
+  }
+};
 //#region 素材图片相关逻辑
 const handleFileChange: UploadProps["onChange"] = (uploadFile, uploadFiles) => {
   if (uploadFiles.length > MAX_IMAGE_COUNT) {
@@ -113,9 +125,9 @@ const handlePictureCardPreview: UploadProps["onPreview"] = uploadFile => {
 
 //#region 历史记录相关逻辑
 const handleGenerateClick = async () => {
-  // 检查是否已生成 100 条记录
+  // 检查是否已生成 200 条记录
   if (resultCardRef.value?.isMonthlyLimitReached()) {
-    ElMessage.warning("本月已生成 100 条记录，无法继续生成");
+    ElMessage.warning("本月已生成 200 条记录，无法继续生成");
     return;
   }
 
@@ -148,9 +160,10 @@ const handleGenerateClick = async () => {
   Promise.all(promises)
     .then((results: any[]) => {
       const validImages: string[] = [];
+      const failedResponses: any[] = [];
 
       results.forEach(res => {
-        if (res.code === 200 && res.data) {
+        if (res?.code === 200 && res?.data) {
           let imageUrl = null;
 
           if (
@@ -169,7 +182,11 @@ const handleGenerateClick = async () => {
 
           if (imageUrl) {
             validImages.push(imageUrl);
+          } else {
+            failedResponses.push(res);
           }
+        } else {
+          failedResponses.push(res);
         }
       });
 
@@ -183,7 +200,10 @@ const handleGenerateClick = async () => {
           resultInfo.value = `生成完成，成功 ${successCount}/${configForm.number}`;
           ElMessage.success(resultInfo.value);
         } else {
-          resultInfo.value = `生成完成，成功 ${successCount}/${configForm.number}，失败 ${configForm.number - successCount}/${configForm.number}`;
+          const rawError = failedResponses
+            .map(res => JSON.stringify(res))
+            .join("；");
+          resultInfo.value = `生成完成，成功 ${successCount}/${configForm.number}，失败 ${configForm.number - successCount}/${configForm.number}；接口返回：${rawError}`;
           ElMessage.warning(resultInfo.value);
         }
 
@@ -204,17 +224,80 @@ const handleGenerateClick = async () => {
             console.error("更新图片记录失败:", error);
           });
       } else {
-        resultInfo.value = "生成失败：所有请求均未返回有效结果";
-        ElMessage.error("生成失败：所有请求均未返回有效结果");
+        const rawError = failedResponses.length
+          ? failedResponses.map(res => JSON.stringify(res)).join("；")
+          : "所有请求均未返回有效结果";
+        console.error("生图接口返回:", failedResponses);
+        resultInfo.value = `生成失败：${rawError}`;
+        ElMessage.error(resultInfo.value);
       }
     })
     .catch((error: any) => {
-      console.error("请求失败:", error);
-      ElMessage.error(error.message || `生成失败：${error.toString()}`);
+      const rawError = error?.response?.data ?? error;
+      console.error("生图接口报错:", rawError);
+      const rawText =
+        typeof rawError === "string"
+          ? rawError
+          : rawError instanceof Error
+            ? rawError.message
+            : JSON.stringify(rawError);
+      resultInfo.value = `生成失败：${rawText}`;
+      ElMessage.error(resultInfo.value);
     })
     .finally(() => {
       loading.value = false;
     });
+};
+
+// 解析尺寸字符串为像素值
+const parseImageSize = (size: string) => {
+  // 处理 "1024x1024" 格式
+  if (size.includes("x")) {
+    const [w, h] = size.split("x").map(Number);
+    return { width: w || 1024, height: h || 1024 };
+  }
+  // 处理 "512", "1K", "2K", "4K" 格式
+  const sizeMap: { [key: string]: number } = {
+    "512": 512,
+    "1K": 1024,
+    "2K": 2048,
+    "4K": 4096
+  };
+  const baseSize = sizeMap[size] || 1024;
+  return { width: baseSize, height: baseSize };
+};
+
+// 根据尺寸和比例计算最终宽高
+const calculateDimensions = (size: string, ratio: string) => {
+  const { width: baseWidth, height: baseHeight } = parseImageSize(size);
+
+  if (ratio === "自动") {
+    return { width: baseWidth, height: baseHeight };
+  }
+
+  const [wRatio, hRatio] = ratio.split(":").map(Number);
+  const ratioValue = wRatio / hRatio;
+
+  if (ratioValue > 1) {
+    // 宽屏
+    return { width: baseWidth, height: Math.round(baseWidth / ratioValue) };
+  } else {
+    // 竖屏或正方形
+    return { width: Math.round(baseHeight * ratioValue), height: baseHeight };
+  }
+};
+
+// 生成空白图片的 base64
+const generateBlankImageBase64 = (width = 512, height = 512) => {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+  }
+  return canvas.toDataURL("image/png");
 };
 
 const formatParams = async () => {
@@ -236,6 +319,13 @@ const formatParams = async () => {
       console.error("转换图片为 base64 失败:", error);
       ElMessage.error("图片转换失败:" + error.message);
     }
+  } else {
+    // 没有上传素材图时，根据用户选择的尺寸和比例生成空白图片
+    const { width, height } = calculateDimensions(
+      configForm.size,
+      configForm.ratio
+    );
+    base64Urls = [generateBlankImageBase64(width, height)];
   }
 
   // 图片配置
@@ -268,7 +358,30 @@ const formatParams = async () => {
         thinking_mode: true
       }
     };
+  } else if (aiModel.value === "openai/gpt-image-2") {
+    // 七牛云 gpt-image-2 独立参数格式（仅支持图生图）
+    const processedImageList = base64Urls.map(url => {
+      return url.replace(
+        "data:application/json;base64,",
+        "data:image/png;base64,"
+      );
+    });
+
+    // 在 prompt 中添加上尺寸和比例的要求
+    const enhancedPrompt = `${configForm.prompt}
+
+【要求】
+- 图片尺寸：${configForm.size === "自动" ? "auto" : configForm.size}
+- 图片宽高比：${configForm.ratio === "自动" ? "auto" : configForm.ratio}`;
+
+    return {
+      model: aiModel.value,
+      prompt: enhancedPrompt,
+      image: processedImageList, // 数组格式
+      quality: "auto" // 可以改为 "low", "medium", "high" 或 "auto"
+    };
   } else {
+    // 其他七牛云模型（如 nano-banana-2）
     const processedImageList = base64Urls.map(url => {
       return url.replace(
         "data:application/json;base64,",
@@ -441,6 +554,11 @@ onUnmounted(() => {
                       v-model="configForm.size"
                       placeholder="请选择图片尺寸"
                       style="width: 160px"
+                      :disabled="
+                        aiModel === 'openai/gpt-image-2' &&
+                        configForm.ratio !== '自动'
+                      "
+                      @change="handleSizeRatioChange('size')"
                     >
                       <el-option
                         v-for="item in AI_MODEL_OPTIONS_WITH_PARAMS.find(
@@ -457,6 +575,11 @@ onUnmounted(() => {
                       v-model="configForm.ratio"
                       placeholder="请选择宽高比"
                       style="width: 160px"
+                      :disabled="
+                        aiModel === 'openai/gpt-image-2' &&
+                        configForm.size !== '自动'
+                      "
+                      @change="handleSizeRatioChange('ratio')"
                     >
                       <el-option
                         v-for="item in AI_MODEL_OPTIONS_WITH_PARAMS.find(

@@ -17,7 +17,7 @@ import ResultImg from "./resultImg.vue";
 import TableCard from "./tableCard.vue";
 import { getNameFromObjectName } from "../../utils/general";
 import MaterialSelectorWithThumb from "./materialSelectorWithThumb.vue";
-import { FORMAT_PROMPT } from "./utils/prompt";
+import { FORMAT_PROMPT, PromptType } from "./utils/prompt";
 
 const aiModel = ref(AI_MODEL_OPTIONS[0].value);
 
@@ -367,11 +367,34 @@ const handleGenerateImage = () => {
 };
 
 const formatPrompt = (prompt: string, config: any[]) => {
+  // 演示模式：只过滤掉需要抹除的 type="image" 的元素
+  const filteredImageConfig = imageConfig.value.filter(item => {
+    if (item.type !== "image") return true;
+    // 保留不需要抹除的 image 元素
+    return !isEraseStatus.value[item.id];
+  });
+
+  const filteredConfig = config.filter(item => {
+    if (item.type !== "image") return true;
+    // 保留不需要抹除的 image 元素
+    return !isEraseStatus.value[item.id];
+  });
+
   const temp = FORMAT_PROMPT(
-    JSON.stringify(imageConfig.value),
-    JSON.stringify(config)
+    JSON.stringify(filteredImageConfig),
+    JSON.stringify(filteredConfig),
+    PromptType.SelectiveAIPro
   );
-  return temp + "\n" + prompt;
+  let fullPrompt = temp;
+  // 添加必做事项（如果有）
+  if (imageConfigFirstPrompt.value) {
+    fullPrompt += "\n" + imageConfigFirstPrompt.value;
+  }
+  // 添加用户输入的提示词（如果有）
+  if (prompt) {
+    fullPrompt += "\n" + prompt;
+  }
+  return fullPrompt;
 };
 
 // 将图片 URL 转换为 base64

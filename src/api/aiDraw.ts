@@ -2,7 +2,7 @@ import { http } from "@/utils/http";
 
 const baseUrlApi = (url: string) => {
   return `https://api.peidigroup.cn${url}`;
-  // return `http://12.18.1.12:8091${url}`;
+  // return `http://12.18.1.36:8091${url}`;
 };
 
 export interface AiDrawPageRequest {
@@ -10,6 +10,26 @@ export interface AiDrawPageRequest {
   pageSize: number;
   searchStr?: string;
   sortStr?: string;
+}
+
+// AI 绘图参数 - 用于中转接口
+export interface AiTransferParams {
+  prompt: string; // 提示词
+  negative_prompt?: string; // 负面提示词
+  size?: string; // 图片尺寸，如 "1024x1024"
+  n?: number; // 生成图片数量
+  model?: string; // 模型名称
+  [key: string]: any; // 其他参数
+}
+
+// 中转接口响应
+export interface AiTransferResponse {
+  success: boolean;
+  data?: {
+    images?: string[]; // 生成的图片 URL 列表
+    image?: string; // 单张图片 URL
+  };
+  message?: string;
 }
 
 // 获取ai画图分页结果
@@ -109,7 +129,10 @@ export const transferDraw = (data: { urlParam: string }) => {
 };
 
 // 中转 阿里云百炼wan2.7-image模型
-export const transferDrawAliyun = (data: { urlParam: string }) => {
+export const transferDrawAliyun = (data: {
+  urlParam: string;
+  resultImage?: boolean;
+}) => {
   return http.request("post", baseUrlApi("/ai/draw/transfer/aliyun"), {
     data,
     timeout: 0
@@ -139,6 +162,14 @@ export const transferGemini = (data: { urlParam: string }) => {
   });
 };
 
+// 中转阿里云通义千问聊天接口
+export const transferAliyunChat = (data: { urlParam: string }) => {
+  return http.request("post", baseUrlApi("/ai/draw/transfer/aliyunDrawing"), {
+    data,
+    timeout: 0
+  });
+};
+
 // 分页图片上传历史结果
 export const getDrawRecordPage = (params: AiDrawPageRequest) => {
   return http.request("get", baseUrlApi("/ai/draw/record/page"), {
@@ -151,5 +182,27 @@ export const getDrawRecordPage = (params: AiDrawPageRequest) => {
 export const getDrawRecordNew = (data: { path: string; type: string }) => {
   return http.request("post", baseUrlApi("/ai/draw/record/new"), {
     data
+  });
+};
+
+// 中转 coding plan（AI检测）
+export const transferCodingPlan = (data: {
+  createAt?: string;
+  fields?: string;
+  id?: number;
+  imgs?: string;
+  maxRetries?: number;
+  remark?: string;
+  resultImage?: string;
+  size?: number;
+  status?: number;
+  updateAt?: string;
+  urlParam?: string;
+  uuid?: string;
+  [key: string]: any;
+}) => {
+  return http.request("post", baseUrlApi("/ai/draw/transfer/coding/plan"), {
+    data,
+    timeout: 0
   });
 };

@@ -14,7 +14,17 @@ import NProgress from "../progress";
 import { getToken, formatToken } from "@/utils/auth";
 import { useUserStoreHook } from "@/store/modules/user";
 import { router, remainingPaths } from "@/router";
-import { emitter } from "@/utils/mitt.ts";
+import { emitter } from "@/utils/mitt";
+
+// 自定义 JSON 解析器，将大整数转换为字符串
+const parseJSON = (text: string) => {
+  return JSON.parse(text, (key, value) => {
+    if (typeof value === "number" && !Number.isSafeInteger(value)) {
+      return String(value);
+    }
+    return value;
+  });
+};
 
 // 相关配置请参考：www.axios-js.com/zh-cn/docs/#axios-request-config-1
 const defaultConfig: AxiosRequestConfig = {
@@ -25,6 +35,19 @@ const defaultConfig: AxiosRequestConfig = {
     "Content-Type": "application/json",
     "X-Requested-With": "XMLHttpRequest"
   },
+  // 自定义响应转换，处理大整数
+  transformResponse: [
+    (data: any) => {
+      if (typeof data === "string") {
+        try {
+          return parseJSON(data);
+        } catch (e) {
+          return data;
+        }
+      }
+      return data;
+    }
+  ],
   // 数组格式参数序列化（https://github.com/axios/axios/issues/5142）
   paramsSerializer: {
     serialize: stringify as unknown as CustomParamsSerializer
@@ -131,7 +154,18 @@ class PureHttp {
         // 关闭进度条动画
         NProgress.done();
         if (response?.data?.code === 100100012) {
-          emitter.emit("logout");
+          // 什么时候才算“登录过期”？
+          // 1) 请求确实带了 Authorization / 本地有 token → 过期，触发登出（钉钉/SSO 会自动重新登录）
+          // 2) 完全没 token：只有发生在登录页（登录流程中）才忽略，避免登录过程被踢回去；
+          //    其它业务页面仍视为会话丢失，触发登出自动登录
+          const hasToken = !!getToken()?.accessToken;
+          const hasAuth = !!$config?.headers?.Authorization;
+          const path = router.currentRoute.value.path || "";
+          // 登录页、或应用刚启动还是根路径（路由尚未跳转）时，无 token 请求不触发登出
+          const isLoginPage = path === "/" || path.startsWith("/login");
+          if (hasAuth || hasToken || !isLoginPage) {
+            emitter.emit("logout");
+          }
           return Promise.reject(new Error("登录过期，请重新登录"));
         }
         // 优先判断post/get等方法是否传入回调，否则执行初始化设置等回调

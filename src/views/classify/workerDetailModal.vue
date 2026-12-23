@@ -1,8 +1,9 @@
 <script lang="ts" setup>
 import dd from 'dingtalk-jsapi';
-import { ref, defineEmits } from 'vue';
+import { ref, computed, defineEmits } from 'vue';
 import { extractEmplId } from './utils';
 import { getEnum } from '../../api/pmApi';
+import PersonPicker from './components/PersonPicker.vue';
 
 interface Worker {
   userId: string,
@@ -19,6 +20,8 @@ const props = defineProps<Props>()
 const emit = defineEmits(['refresh'])
 
 const DINGTALK_CORP_ID = "dingfc722e531a4125b735c2f4657eb6378f";
+// 非钉钉环境下无法调用钉钉通讯录选择器，仅保留外包承接人选择
+const isDingTalk = navigator.userAgent.includes("DingTalk");
 const dialogVisible = ref(false);
 
 const workerExMap = ref([{
@@ -60,6 +63,29 @@ const workersEx = ref<Worker[]>([
 ]);
 // 外部承接人选中项
 const workersExIds = ref<string[]>([]);
+
+// #region 非钉钉环境：用佩蒂智创组织树选择内部承接人
+const personPickerVisible = ref(false);
+const pickerSelected = computed(() =>
+  workers.value.map((w: any) => ({
+    name: w.userName || w.name,
+    emplId: w.emplId || w.userId
+  }))
+);
+const openChoose = () => {
+  if (isDingTalk) choosePerson();
+  else personPickerVisible.value = true;
+};
+const onPickerConfirm = (users: any[]) => {
+  workers.value = users.map(u => ({
+    userId: u.emplId,
+    userName: u.name,
+    name: u.name,
+    emplId: u.emplId,
+    identify: "worker"
+  }));
+};
+// #endregion
 
 // #region 初始化源数据
 const initWorkers = () => {
@@ -143,17 +169,16 @@ defineExpose({
 
 <template>
   <el-dialog v-model="dialogVisible" title="承接人" width="500" :close-on-click-modal="false">
-    <div>
-      <el-divider content-position="left"><b>内部</b></el-divider>
-      <el-tag v-for="(item, index) in workers" :key="item.userId" closable :type="'info'" @close="deleteWorker(index)"
-        style="margin-right: 10px;">
-        {{ item.userName }}
-      </el-tag>
-      <el-button @click="choosePerson()">+</el-button>
-
-      <div style="height: 20px;"></div>
-      <el-divider content-position="left"><b>外部</b></el-divider>
-      <el-select v-model="workersExIds" multiple placeholder="选择外部承接人">
+    <div class="worker-body">
+      <el-divider content-position="left">内部承接人</el-divider>
+      <div class="worker-tags">
+        <el-tag v-for="(item, index) in workers" :key="item.userId" closable effect="light" @close="deleteWorker(index)">
+          {{ item.userName }}
+        </el-tag>
+        <el-button class="worker-add" size="small" @click="openChoose()">+ 添加</el-button>
+      </div>
+      <el-divider content-position="left">外部承接人</el-divider>
+      <el-select class="worker-ex-select" v-model="workersExIds" multiple placeholder="选择外部承接人">
         <el-option v-for="item in workerExMap" :key="item.id" :label="item.name" :value="item.id" />
       </el-select>
     </div>
@@ -167,4 +192,54 @@ defineExpose({
       </div>
     </template>
   </el-dialog>
+  <PersonPicker
+    v-model="personPickerVisible"
+    title="选择承接人"
+    :selected="pickerSelected"
+    @confirm="onPickerConfirm"
+  />
 </template>
+
+<style scoped>
+.worker-body {
+  padding: 0 2px;
+}
+
+.worker-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.worker-tags .el-tag {
+  color: #1f2329;
+  background: var(--el-color-primary-light-9);
+  border-color: var(--el-color-primary-light-7);
+  border-radius: 999px;
+}
+
+.worker-add {
+  color: var(--el-color-primary);
+}
+
+.worker-ex-select {
+  width: 100%;
+}
+
+.dialog-footer {
+  display: flex;
+  gap: 12px;
+  justify-content: flex-end;
+}
+
+.dialog-footer .el-button + .el-button {
+  margin-left: 0;
+}
+
+:deep(.el-divider__text) {
+  font-weight: 600;
+  color: #1f2329;
+}
+</style>

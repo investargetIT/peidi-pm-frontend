@@ -6,6 +6,7 @@ import { getNameFromObjectName } from "../../utils/general/index";
 import { deleteMaterial } from "@/api/aiDraw";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { Delete } from "@element-plus/icons-vue";
+import { imageCache } from "../../utils/imageCache";
 
 const props = defineProps({
   data: {
@@ -41,6 +42,10 @@ const props = defineProps({
     required: true
   },
   handleChangeChangeFolder: {
+    type: Function,
+    required: true
+  },
+  handleChangeReplaceMaterial: {
     type: Function,
     required: true
   }
@@ -81,8 +86,9 @@ const handleDelete = () => {
       deleteMaterial({
         id: props.data.id
       })
-        .then((res: any) => {
+        .then(async (res: any) => {
           if (res.code === 200) {
+            await imageCache.deleteImage(props.data.objectName);
             ElMessage.success("删除成功");
             props.fetchMaterialPage();
           } else {
@@ -203,12 +209,25 @@ const handleDelete = () => {
           >
             更换文件夹
           </el-button>
+          <el-button
+            v-if="getMTType === 'componentMaterial'"
+            type="primary"
+            text
+            size="small"
+            @click="props.handleChangeReplaceMaterial(props.data)"
+          >
+            替换素材图片
+          </el-button>
         </el-space>
       </template>
 
       <div class="flex flex-col justify-center items-center">
         <div>
-          <OnlineImg :url="props.data.objectName" size="200px" />
+          <OnlineImg
+            :key="props.data.objectName + props.data.type"
+            :url="props.data.objectName"
+            size="200px"
+          />
         </div>
 
         <div v-if="getMTType === 'resultImage'" class="w-full mt-[10px]">

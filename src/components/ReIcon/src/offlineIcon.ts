@@ -19,3 +19,10 @@ addIcon("ri:information-line", InformationLine);
 addIcon("ri:input-method-line", RiInputMethodLine);
 import RiBugLine from "@iconify-icons/ri/bug-line";
 addIcon("ri:bug-line", RiBugLine);
+// 任务系统菜单图标（统一 Remix 线性风格）
+import RiListCheck2 from "@iconify-icons/ri/list-check-2";
+import RiAddCircleLine from "@iconify-icons/ri/add-circle-line";
+import RiUser3Line from "@iconify-icons/ri/user-3-line";
+addIcon("ri:list-check-2", RiListCheck2);
+addIcon("ri:add-circle-line", RiAddCircleLine);
+addIcon("ri:user-3-line", RiUser3Line);

@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, provide, ref, watch, nextTick } from "vue";
+import {
+  onMounted,
+  onUnmounted,
+  provide,
+  ref,
+  watch,
+  nextTick,
+  computed
+} from "vue";
 
 import { ElMessage } from "element-plus";
 
@@ -12,6 +20,8 @@ import Creative from "./components/creative/index.vue";
 import DrawingPro from "./components/drawingPro/index.vue";
 import NavBar from "./components/navBar/index.vue";
 
+import AiDrawLovart from "../aiDrawLovart/index.vue";
+
 import { imageCache } from "./utils/imageCache/index";
 import { processImageCompression } from "./utils/compressImage/index";
 import { blobManager } from "./utils/blobManager";
@@ -21,9 +31,26 @@ import "./style/reset.scss";
 import "./style/element-plus.scss";
 
 import { useRoute, useRouter } from "vue-router";
+import { storageLocal } from "@pureadmin/utils";
 
 const route = useRoute();
 const router = useRouter();
+
+const DEV_ID = [
+  "1846392647319093250", // Summer
+  "1926449443739600965", // 沈皓钰
+  "1850741012504838145", // 张思宇
+  "1887377779519434753", // 王家琦
+  "1926449443739601629" // 杨世豪
+];
+
+const userInfo: any = storageLocal().getItem("user-check-info");
+const userId = ref(userInfo?.id ?? "");
+
+// 判断是否有权限访问 Lovart
+const hasLovartPermission = computed(() => {
+  return userId.value ? DEV_ID.includes(userId.value) : false;
+});
 
 // 自定义缓存图片类型
 export interface ImageCacheData {
@@ -38,6 +65,7 @@ const activeTab = ref("Material");
 const materialTabRef = ref(null);
 const drawingProTabRef = ref(null);
 const creativeTabRef = ref(null);
+const lovarTabRef = ref(null);
 
 //#region 变更Tabs逻辑
 const initDrawingPro = (data: any) => {
@@ -77,13 +105,15 @@ onMounted(() => {
     // console.log("首次登录，执行初始化...");
 
     // 清除 URL 中的 firstLogin 参数，然后刷新页面
-    const newQuery = { ...route.query };
+    // 同步重写地址栏，确保 reload 时 firstLogin 一定已从 URL 清除，避免死循环
+    const newQuery = { ...(route.query as Record<string, string>) };
     delete newQuery.firstLogin;
-
-    // 使用 replace 清除参数后刷新
-    router.replace({ query: newQuery }).then(() => {
-      window.location.reload();
-    });
+    window.history.replaceState(
+      null,
+      "",
+      router.resolve({ path: "/aiDrawingApp", query: newQuery }).href
+    );
+    window.location.reload();
 
     return;
   }
@@ -111,9 +141,6 @@ onUnmounted(() => {
       <el-tab-pane label="素材库" name="Material" lazy>
         <Material ref="materialTabRef" />
       </el-tab-pane>
-      <el-tab-pane label="创意工作室" name="Creative" lazy>
-        <Creative ref="creativeTabRef" />
-      </el-tab-pane>
       <el-tab-pane label="模板编辑器" name="DrawingPro" disabled>
         <template #label>
           <span>
@@ -127,6 +154,17 @@ onUnmounted(() => {
           </span>
         </template>
         <DrawingPro ref="drawingProTabRef" />
+      </el-tab-pane>
+      <el-tab-pane label="创意工作室" name="Creative" lazy>
+        <Creative ref="creativeTabRef" />
+      </el-tab-pane>
+      <el-tab-pane
+        v-if="hasLovartPermission"
+        label="SmartCanvas"
+        name="Lovart"
+        lazy
+      >
+        <AiDrawLovart ref="lovarTabRef" />
       </el-tab-pane>
     </el-tabs>
 

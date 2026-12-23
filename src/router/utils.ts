@@ -252,15 +252,8 @@ function initRouter() {
         icon: "ri:input-method-line",
         title: "",
         rank: 22,
-        showLink: [
-          // "1850741012504838145", // 张思宇
-          // "1887377779519434753", // 王家琦
-          "1926449443739600965" // 沈皓钰
-          // "1846392647319093250", // Summer
-          // "1874713377599172609", // 熊玉葵
-          // "1919685162362777602", // 张悦
-          // "1875010583157846018" // 倪炜
-        ].includes((storageLocal().getItem("user-check-info") as any).id)
+        // 任务系统侧边栏不展示 AI 绘图（路由仍可直达 /aiDrawingApp）
+        showLink: false
       },
       children: [
         {
@@ -336,18 +329,26 @@ function formatFlatteningRoutes(routesList: RouteRecordRaw[]) {
 function formatTwoStageRoutes(routesList: RouteRecordRaw[]) {
   if (routesList.length === 0) return routesList;
   const newRoutesList: RouteRecordRaw[] = [];
-  routesList.forEach((v: RouteRecordRaw) => {
-    if (v.path === "/") {
-      newRoutesList.push({
-        component: v.component,
-        name: v.name,
-        path: v.path,
-        redirect: v.redirect,
-        meta: v.meta,
-        children: []
-      });
+  // 找到 "/" 作为容器（排序可能让它在数组中不再第一位，不能依赖顺序）
+  const homeIndex = routesList.findIndex((v: RouteRecordRaw) => v.path === "/");
+  if (homeIndex !== -1) {
+    const home = routesList[homeIndex];
+    newRoutesList.push({
+      component: home.component,
+      name: home.name,
+      path: home.path,
+      redirect: home.redirect,
+      meta: home.meta,
+      children: []
+    } as RouteRecordRaw);
+  }
+  routesList.forEach((v: RouteRecordRaw, index: number) => {
+    if (index === homeIndex) return;
+    if (!newRoutesList[0]) {
+      // 没有 "/" 时，第一个路由作为容器（保持原有行为）
+      newRoutesList.push({ ...v, children: [] } as RouteRecordRaw);
     } else {
-      newRoutesList[0]?.children.push({ ...v });
+      newRoutesList[0].children.push({ ...v });
     }
   });
   return newRoutesList;

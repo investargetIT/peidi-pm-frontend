@@ -53,11 +53,12 @@
     "@pureadmin/descriptions": "^1.2.1",
     "@pureadmin/table": "^3.2.0",
     "@pureadmin/utils": "^2.4.8",
+    "@types/fabric": "^5.3.11",
     "@vueuse/core": "^10.11.1",
     "@vueuse/motion": "^2.2.3",
     "@zumer/snapdom": "^2.0.1",
     "animate.css": "^4.1.1",
-    "axios": "^1.7.4",
+    "axios": "^1.16.0",
     "compressorjs": "^1.2.1",
     "cross-storage": "^1.0.0",
     "crypto-js": "^4.2.0",
@@ -69,11 +70,13 @@
     "echarts-wordcloud": "^2.1.0",
     "element-plus": "^2.13.0",
     "exceljs": "^4.4.0",
+    "fabric": "^7.3.1",
     "file-saver": "^2.0.5",
     "html2canvas": "^1.4.1",
     "js-cookie": "^3.0.5",
     "jszip": "^3.10.1",
     "localforage": "^1.10.0",
+    "marked": "^18.0.5",
     "mitt": "^3.0.1",
     "nprogress": "^0.2.0",
     "path": "^0.12.7",
@@ -155,28 +158,5 @@
   "engines": {
     "node": "^18.18.0 || ^20.9.0 || >=21.1.0",
     "pnpm": ">=9"
-  },
-  "pnpm": {
-    "allowedDeprecatedVersions": {
-      "are-we-there-yet": "*",
-      "sourcemap-codec": "*",
-      "domexception": "*",
-      "w3c-hr-time": "*",
-      "inflight": "*",
-      "npmlog": "*",
-      "rimraf": "*",
-      "stable": "*",
-      "gauge": "*",
-      "abab": "*",
-      "glob": "*"
-    },
-    "peerDependencyRules": {
-      "allowedVersions": {
-        "eslint": "9"
-      }
-    },
-    "overrides": {
-      "@modelcontextprotocol/sdk": "^1.25.1"
-    }
   }
 }

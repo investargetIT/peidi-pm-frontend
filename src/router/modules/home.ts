@@ -4,12 +4,12 @@ import cateIcon from "../../assets/png/cateIcon.png";
 export default {
   path: "/",
   name: "Home",
-  redirect: "/index",
+  redirect: "/my/index",
   component: Layout,
   meta: {
-    icon: "prime:box",
+    icon: "ri:list-check-2",
     title: "首页",
-    rank: 0
+    rank: 3
   },
   children: [
     {

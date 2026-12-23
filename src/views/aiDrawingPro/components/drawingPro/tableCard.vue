@@ -9,7 +9,8 @@ import { AI_MODEL_OPTIONS } from "./utils/config";
 import {
   transferDraw,
   transferDrawAliyun,
-  transferDrawQnaigc
+  transferDrawQnaigc,
+  transferCodingPlan
 } from "@/api/aiDraw";
 import imageUrl1 from "@/views/debug/assets/绘图1.png";
 import imageUrl2 from "@/views/debug/assets/绘图2.jpg";
@@ -18,7 +19,14 @@ import { imageCache } from "../../utils/imageCache";
 import { downloadFile } from "@/api/aiDraw";
 import ResultDialog from "./resultDialog.vue";
 import OnlineImg from "../../common/onlineImg.vue";
-import { Delete, Download, Refresh, Upload } from "@element-plus/icons-vue";
+import {
+  Delete,
+  Download,
+  Refresh,
+  Upload,
+  Loading,
+  CircleCheck
+} from "@element-plus/icons-vue";
 import { FORMAT_PROMPT, PromptType } from "./utils/prompt";
 import {
   compositeImage,
@@ -29,6 +37,21 @@ import JSZip from "jszip";
 import { saveAs } from "file-saver";
 
 const aiModel = ref(AI_MODEL_OPTIONS[0].value);
+const exportWidth = ref(1440);
+const exportHeight = ref<number | null>(null);
+const exportMaxSizeMB = ref<number | null>(null);
+const exportPreferPNG = ref(false);
+const showExportDialog = ref(false);
+const showPreviewDialog = ref(false);
+const regeneratingIndex = ref<number | null>(null);
+const previewRemarks = ref<Record<number, string>>({});
+
+// AI校验相关
+const validatingIndex = ref<number | null>(null);
+const isAllValidating = ref(false);
+const validationResults = ref<
+  Record<number, { passed: boolean; issues: string[]; suggestion: string }>
+>({});
 
 const props = defineProps({
   imageConfig: {
@@ -63,6 +86,7 @@ const generatedResults = ref<Record<number, string[]>>({});
 const batchGenerating = ref(false);
 const generatingProgress = ref(0);
 const currentGeneratingId = ref<number | null>(null);
+const currentGeneratingIndex = ref(0);
 
 // 动态生成表头列
 const tableColumns = computed(() => {
@@ -222,11 +246,7 @@ const parseExcelData = (jsonData: any[]) => {
         parsedRow["remark"] = row["第一优先级提示词"] || row["必做事项"];
       }
 
-      // 如果存在全局的第一优先级提示词，则添加到 remark 字段
-      if (props.imageConfigFirstPrompt) {
-        parsedRow["remark"] =
-          props.imageConfigFirstPrompt + "\\n" + (parsedRow["remark"] || "");
-      }
+      // 全局的第一优先级提示词现在在 buildPrompt 中统一添加，不需要在这里添加
 
       result.push(parsedRow as Record<string, any> & { _id: number });
     } catch (error) {
@@ -578,18 +598,38 @@ const buildPrompt = (rowData: Record<string, any>) => {
     return baseItem;
   });
 
-  const prompt = FORMAT_PROMPT(
-    JSON.stringify(props.imageConfig),
-    JSON.stringify(config)
-    // PromptType.Test
+  // 批量模式：只过滤掉是否抹除为 "是" 的 type="image" 的元素
+  const filteredImageConfig = props.imageConfig.filter(item => {
+    if (item.type !== "image") return true;
+    // 保留不需要抹除的 image 元素
+    const eraseRefKey = `${item.id}_eraseRef`;
+    return !rowData[eraseRefKey];
+  });
+
+  const filteredConfig = config.filter(item => {
+    if (item.type !== "image") return true;
+    // 保留不需要抹除的 image 元素
+    const eraseRefKey = `${item.id}_eraseRef`;
+    return !rowData[eraseRefKey];
+  });
+
+  let prompt = FORMAT_PROMPT(
+    JSON.stringify(filteredImageConfig),
+    JSON.stringify(filteredConfig),
+    PromptType.SelectiveAIPro
   );
+
+  // 添加必做事项（如果有）
+  if (props.imageConfigFirstPrompt) {
+    prompt += "\n" + props.imageConfigFirstPrompt;
+  }
 
   // 如果有备注字段，添加到 prompt 中
   if (rowData.remark) {
-    return `${prompt}\n${rowData.remark}`;
-  } else {
-    return prompt;
+    prompt += "\n" + rowData.remark;
   }
+
+  return prompt;
 };
 
 /**
@@ -851,6 +891,7 @@ const handleBatchGenerate = async () => {
 
   batchGenerating.value = true;
   generatingProgress.value = 0;
+  currentGeneratingIndex.value = 0;
   generatedResults.value = {};
 
   const total = importedDataList.value.length;
@@ -860,10 +901,7 @@ const handleBatchGenerate = async () => {
   for (let i = 0; i < importedDataList.value.length; i++) {
     const row = importedDataList.value[i];
     currentGeneratingId.value = row._id;
-
-    if (i === 0) {
-      generatingProgress.value = Math.round((1 / total) * 50);
-    }
+    currentGeneratingIndex.value = i + 1;
 
     try {
       const resultBase64 = await generateSingleImage(row);
@@ -884,8 +922,12 @@ const handleBatchGenerate = async () => {
     }
   }
 
+  // 生成完成后保持 100% 显示一小会儿
+  await new Promise(resolve => setTimeout(resolve, 500));
+
   batchGenerating.value = false;
   currentGeneratingId.value = null;
+  currentGeneratingIndex.value = 0;
   generatingProgress.value = 0;
 
   ElMessage.success(
@@ -910,13 +952,18 @@ const generateCompositeFromRowData = async (
   imageUrl: string,
   rowData: Record<string, any>,
   imageConfig: any[],
-  size: number = 800
+  size: number = 800,
+  fixedHeight?: number,
+  maxSizeKB?: number,
+  preferPNG?: boolean
 ): Promise<string | null> => {
   try {
     console.log("\n=== 开始生成合成图片 ===");
     console.log("背景图 URL:", imageUrl);
     console.log("行数据:", rowData);
     console.log("图片配置:", imageConfig);
+    console.log("指定宽度:", size);
+    console.log("指定高度:", fixedHeight || "自适应");
 
     const bgImg = new Image();
     await new Promise<void>((resolve, reject) => {
@@ -924,8 +971,18 @@ const generateCompositeFromRowData = async (
       bgImg.onerror = () => reject(new Error("背景图加载失败"));
       bgImg.src = imageUrl;
     });
-    const canvasWidth = size;
-    const canvasHeight = Math.round(size * (bgImg.height / bgImg.width));
+
+    let canvasWidth = size;
+    let canvasHeight: number;
+
+    if (fixedHeight) {
+      canvasHeight = fixedHeight;
+      console.log(`使用指定高度: ${canvasHeight}px`);
+    } else {
+      canvasHeight = Math.round(size * (bgImg.height / bgImg.width));
+      console.log(`自适应高度: ${canvasHeight}px (基于宽度 ${size}px)`);
+    }
+
     console.log(`画布尺寸: ${canvasWidth} × ${canvasHeight}`);
 
     const imageConfigs = imageConfig.filter(item => item.type === "image");
@@ -1035,9 +1092,10 @@ const generateCompositeFromRowData = async (
 
     console.log(`\n准备加载 ${loadImageTasks.length} 个图片素材...`);
 
+    // 如果没有需要合成的素材，直接返回原图片
     if (loadImageTasks.length === 0) {
-      console.warn("✗ 没有可合成的素材元素，返回 null");
-      return null;
+      console.log("⊘ 没有可合成的素材元素，直接返回原图片");
+      return imageUrl;
     }
 
     const elements: Array<{
@@ -1132,7 +1190,9 @@ const generateCompositeFromRowData = async (
       imageUrl,
       elements,
       canvasWidth,
-      canvasHeight
+      canvasHeight,
+      maxSizeKB || 0,
+      preferPNG || false
     );
     console.log("✓ Canvas 合成成功");
     return compositeBase64;
@@ -1143,7 +1203,7 @@ const generateCompositeFromRowData = async (
 };
 
 /**
- * 批量导出所有结果图
+ * 打开预览对话框（先检查结果图）
  */
 const exportAllResults = async () => {
   if (importedDataList.value.length === 0) {
@@ -1151,9 +1211,385 @@ const exportAllResults = async () => {
     return;
   }
 
+  // 检查是否有生成结果
+  const hasResults = importedDataList.value.some(
+    row => generatedResults.value[row._id]?.length > 0
+  );
+  if (!hasResults) {
+    ElMessage.warning("请先生成图片后再导出");
+    return;
+  }
+
+  // 清空之前的校验结果
+  validationResults.value = {};
+
+  showPreviewDialog.value = true;
+};
+
+/**
+ * 在预览对话框中重新生成单张图片
+ */
+const regenerateInPreview = async (index: number) => {
+  const row = importedDataList.value[index];
+  regeneratingIndex.value = index;
+
+  try {
+    ElMessage.info(`正在重新生成第 ${index + 1} 张图片...`);
+
+    // 复制行数据，添加临时备注
+    const rowWithRemark = { ...row };
+    if (previewRemarks.value[index] && previewRemarks.value[index].trim()) {
+      // 如果已有备注，追加新备注
+      if (rowWithRemark.remark) {
+        rowWithRemark.remark =
+          rowWithRemark.remark + "；" + previewRemarks.value[index].trim();
+      } else {
+        rowWithRemark.remark = previewRemarks.value[index].trim();
+      }
+    }
+
+    const resultBase64 = await generateSingleImage(rowWithRemark);
+    generatedResults.value[row._id] = [resultBase64];
+
+    ElMessage.success(`第 ${index + 1} 张图片重新生成成功`);
+  } catch (error: any) {
+    ElMessage.error(`第 ${index + 1} 张图片重新生成失败：${error.message}`);
+  } finally {
+    regeneratingIndex.value = null;
+  }
+};
+
+/**
+ * 从预览对话框确认导出
+ */
+const confirmFromPreview = () => {
+  showPreviewDialog.value = false;
+  showExportDialog.value = true;
+};
+
+/**
+ * 获取语义化的配置显示对象
+ */
+const getConfigDisplay = (row: Record<string, any>) => {
+  const display: Record<string, any> = {};
+
+  for (const key in row) {
+    if (key === "_id" || key === "remark") continue;
+
+    // 处理键名，去掉前面的 id 部分，只保留后面的标签
+    let label = key;
+    const underscoreIndex = key.indexOf("_");
+    if (underscoreIndex !== -1) {
+      label = key.substring(underscoreIndex + 1);
+    }
+
+    // 处理值
+    let value = row[key];
+    if (value === null || value === undefined) {
+      continue;
+    } else if (typeof value === "boolean") {
+      if (!value) continue; // 不显示"否"的值
+      value = "是";
+    }
+
+    // 只显示有意义的值
+    if (value !== "" && value !== "否") {
+      display[label] = value;
+    }
+  }
+
+  // 添加备注（如果有）
+  if (row.remark) {
+    display["原备注"] = row.remark;
+  }
+
+  return display;
+};
+
+/**
+ * AI校验单张图片
+ */
+const validateSingleImage = async (index: number) => {
+  const row = importedDataList.value[index];
+  const resultImageUrl = generatedResults.value[row._id]?.[0];
+
+  if (!resultImageUrl) {
+    ElMessage.warning(`第 ${index + 1} 张图片没有生成结果，无法校验`);
+    return;
+  }
+
+  validatingIndex.value = index;
+
+  try {
+    // 构建校验提示词 - 只提取文字类型的配置，忽略图片类型（图片是后面自己拼接的）
+    const configDisplay = getConfigDisplay(row);
+
+    // 只把文字类型的配置整理出来
+    let configText = "";
+
+    // 先从 props.imageConfig 中找出哪些是 text 类型的
+    const textConfigKeys = new Set<string>();
+    props.imageConfig.forEach(item => {
+      if (item.type === "text" && item.content) {
+        item.content.forEach(field => {
+          // 生成对应的 key，和 getConfigDisplay 里的逻辑一致
+          const underscoreIndex = `${item.id}_${field.label}`.indexOf("_");
+          if (underscoreIndex !== -1) {
+            const displayKey = `${item.id}_${field.label}`.substring(
+              underscoreIndex + 1
+            );
+            textConfigKeys.add(displayKey);
+          }
+        });
+      }
+    });
+
+    // 只添加文字类型的配置
+    for (const key in configDisplay) {
+      if (key !== "原备注" && textConfigKeys.has(key)) {
+        configText += `${key}：${configDisplay[key]}\n`;
+      }
+    }
+
+    const validatePrompt = `你是一个严格的广告图审核助手，负责对生成的图片进行质量把关。
+
+【重要原则】
+1. **只检查文字！**：图片是分两步制作的 - AI 只负责改文字区域，产品图片是后面人工拼接的，所以不要去检查产品图有没有显示！
+2. 重点关注【预期配置】中列出的文字内容。
+3. 对于未在配置中列出的区域，如果它们保持了原有的模板样式，请忽略；但如果出现了明显的视觉错误（如遮挡、乱绘），必须指出。
+4. **不要因为空白区域报错**：空白区域是正常的，是留给后面拼接产品图用的！
+
+【预期配置的文字信息】
+${configText}
+
+【审核维度】
+1. **文字内容准确性**：
+   - 检查配置中的文字是否正确显示，无错别字、无多余符号（如乱码、多余货币符号）。
+
+2. **排版质量（关键）**：
+   - 检查文字是否被截断、显示不全。
+   - **遮挡检查**：检查目标文字是否溢出并遮挡了旁边的元素（如数字过大盖住了单位"起"、"元"）。
+   - 如果配置中的文字较长，检查是否进行了合理的缩放以适应版面。
+
+3. **画面纯净度**：
+   - 检查是否存在明显的AI幻觉产物（如奇怪的装饰块、不该有的矩形框）。
+   - 注意：模板原有的背景纹理、装饰元素不算错误，只有明显的违和生成物才算问题。
+   - 再次强调：空白区域是正常的，是留给后面拼接产品图用的，不要因为空白报错！
+
+【返回格式】
+请**严格**返回纯 JSON 字符串，不要包含 markdown 标记（如 \`\`\`json），不要包含任何解释性文字。
+返回结构如下：
+{
+  "passed": true,
+  "issues": [],
+  "suggestion": "审核通过"
+}
+如果存在问题：
+{
+  "passed": false,
+  "issues": ["问题1：数字'200'字号过大，遮挡了右侧的'起'字", "问题2：图片中间出现了不存在的黑色方块"],
+  "suggestion": "建议缩小数字字号，去除多余图形"
+}
+`;
+
+    // 调用AI校验 - 使用新接口
+    const params = {
+      model: "qwen3.7-plus",
+      messages: [
+        {
+          role: "user",
+          content: [
+            {
+              type: "image_url",
+              image_url: {
+                url: resultImageUrl
+              }
+            },
+            {
+              type: "text",
+              text: validatePrompt
+            }
+          ]
+        }
+      ],
+      enable_thinking: false
+    };
+
+    const response = await transferCodingPlan({
+      urlParam: JSON.stringify(params)
+    });
+
+    if (response.code === 200) {
+      // 尝试解析AI返回的JSON
+      let result;
+      try {
+        let content = response.data || response;
+        let responseData;
+
+        if (typeof content === "string") {
+          try {
+            responseData = JSON.parse(content);
+          } catch {
+            responseData = { content };
+          }
+        } else {
+          responseData = content;
+        }
+
+        // 提取实际的文本内容
+        let aiText =
+          responseData?.output?.choices?.[0]?.message?.content?.[0]?.text ||
+          responseData?.output?.choices?.[0]?.message?.content ||
+          responseData?.choices?.[0]?.message?.content ||
+          responseData?.message?.content ||
+          responseData?.content ||
+          responseData;
+
+        // 如果 content 是数组，处理它
+        if (Array.isArray(aiText)) {
+          aiText =
+            aiText.find(item => item.type === "text")?.text ||
+            aiText[0]?.text ||
+            aiText;
+        }
+
+        console.log("AI返回的原始文本:", aiText);
+
+        if (!aiText) {
+          throw new Error("未找到 AI 返回的文本内容");
+        }
+
+        // 从 AI 文本中提取 JSON（处理 ```json 包裹的情况）
+        let jsonStr = "";
+        if (typeof aiText === "string") {
+          const jsonBlockMatch = aiText.match(/```json\s*([\s\S]*?)```/);
+          if (jsonBlockMatch && jsonBlockMatch[1]) {
+            jsonStr = jsonBlockMatch[1].trim();
+          } else {
+            // 尝试直接解析整个字符串
+            jsonStr = aiText.trim();
+          }
+        } else if (typeof aiText === "object" && aiText.passed !== undefined) {
+          // 如果 aiText 本身就是我们需要的对象
+          result = aiText;
+        }
+
+        if (jsonStr && !result) {
+          try {
+            result = JSON.parse(jsonStr);
+          } catch (parseError) {
+            console.error("JSON 解析失败:", parseError, "原始字符串:", jsonStr);
+            throw new Error("解析 JSON 失败");
+          }
+        }
+      } catch (e) {
+        // 如果解析失败，做一个默认的结果
+        console.error("解析AI返回失败:", e);
+        result = {
+          passed: false,
+          issues: ["AI返回格式异常，需要人工检查"],
+          suggestion: "请人工检查图片"
+        };
+      }
+
+      validationResults.value[index] = result;
+
+      if (result.passed) {
+        ElMessage.success(`第 ${index + 1} 张图片校验通过`);
+      } else {
+        ElMessage.warning(
+          `第 ${index + 1} 张图片发现问题：${result.issues[0]}`
+        );
+      }
+    } else {
+      throw new Error(response?.msg || "AI校验失败");
+    }
+  } catch (error: any) {
+    console.error("AI校验失败:", error);
+    ElMessage.error(`第 ${index + 1} 张图片校验失败：${error.message}`);
+  } finally {
+    validatingIndex.value = null;
+  }
+};
+
+/**
+ * AI校验全部图片
+ */
+const validateAllImages = async () => {
+  const hasResults = importedDataList.value.some(
+    row => generatedResults.value[row._id]?.length > 0
+  );
+
+  if (!hasResults) {
+    ElMessage.warning("请先生成图片后再校验");
+    return;
+  }
+
   try {
     await ElMessageBox.confirm(
-      `确定要批量导出 ${importedDataList.value.length} 张图片吗？`,
+      `确定要使用AI校验所有生成的图片吗？`,
+      "AI校验确认",
+      {
+        confirmButtonText: "确定",
+        cancelButtonText: "取消",
+        type: "info"
+      }
+    );
+  } catch {
+    return;
+  }
+
+  isAllValidating.value = true;
+  validationResults.value = {};
+
+  try {
+    for (let i = 0; i < importedDataList.value.length; i++) {
+      const row = importedDataList.value[i];
+      if (generatedResults.value[row._id]?.[0]) {
+        await validateSingleImage(i);
+        // 加个小延迟避免请求过快
+        if (i < importedDataList.value.length - 1) {
+          await new Promise(resolve => setTimeout(resolve, 800));
+        }
+      }
+    }
+
+    // 统计结果
+    const passedCount = Object.values(validationResults.value).filter(
+      r => r.passed
+    ).length;
+    const failedCount = Object.values(validationResults.value).filter(
+      r => !r.passed
+    ).length;
+
+    ElMessage.success(
+      `AI校验完成！通过 ${passedCount} 张，发现问题 ${failedCount} 张`
+    );
+  } catch (error) {
+    console.error("批量校验失败:", error);
+  } finally {
+    isAllValidating.value = false;
+  }
+};
+
+const confirmExport = async () => {
+  showExportDialog.value = false;
+
+  try {
+    const sizeTip = exportMaxSizeMB.value
+      ? `最大 ${exportMaxSizeMB.value}MB`
+      : "不限制大小";
+    const heightTip = exportHeight.value
+      ? `高度：${exportHeight.value}px`
+      : "高度自适应";
+    const formatTip = exportMaxSizeMB.value
+      ? exportPreferPNG.value
+        ? "，优先 PNG"
+        : "，默认 JPEG"
+      : "，PNG 格式";
+
+    await ElMessageBox.confirm(
+      `确定要批量导出 ${importedDataList.value.length} 张图片吗？（${heightTip}，${sizeTip}${formatTip}）`,
       "批量导出确认",
       {
         confirmButtonText: "确定",
@@ -1199,17 +1635,30 @@ const exportAllResults = async () => {
           resultImageUrl,
           rowData,
           props.imageConfig,
-          800
+          exportWidth.value,
+          exportHeight.value || undefined,
+          exportMaxSizeMB.value ? exportMaxSizeMB.value * 1024 : undefined,
+          exportPreferPNG.value
         );
 
         console.log("批量导出合成结果图:", compositeBase64);
 
         if (compositeBase64) {
           // 查找rowData对象里是否有属性名带有产品名称的属性
-          const productName = Object.keys(rowData).find(key =>
+          const productNameKey = Object.keys(rowData).find(key =>
             key.includes("产品名称")
           );
-          const fileName = `${rowData[productName] || `AI_Image_${i + 1}`}.jpg`;
+          // 根据 base64 头判断图片格式，选择正确的扩展名
+          const isPNG = compositeBase64.startsWith("data:image/png");
+          const extension = isPNG ? "png" : "jpg";
+
+          // 构建文件名：如果有产品名称，就用"产品名称_序号"的格式，防止重名覆盖
+          let fileName: string;
+          if (productNameKey && rowData[productNameKey]) {
+            fileName = `${rowData[productNameKey]}_${i + 1}.${extension}`;
+          } else {
+            fileName = `AI_Image_${i + 1}.${extension}`;
+          }
 
           const base64Data = compositeBase64.split(",")[1];
           const binaryString = atob(base64Data);
@@ -1318,6 +1767,22 @@ defineExpose({
           </div>
         </div>
       </template>
+      <!-- 批量生成进度条区域 -->
+      <div v-if="batchGenerating" class="progress-container mb-4">
+        <div class="progress-title">
+          目前生成序号 {{ currentGeneratingIndex }}，进度
+          {{ currentGeneratingIndex }}/{{ importedDataList.length }}
+        </div>
+        <el-progress
+          :percentage="generatingProgress"
+          :stroke-width="12"
+          :show-text="true"
+          :text-inside="false"
+          color="#534CE7"
+          class="animated-progress"
+        />
+      </div>
+
       <div class="flex items-center justify-between mb-4 flex-wrap">
         <div class="text-base font-bold text-gray-800">
           配置表
@@ -1325,7 +1790,7 @@ defineExpose({
             (点击右侧生成配置表，支持多次导入配置表，导出名称默认取带有产品名称的属性值)
           </span>
         </div>
-        <div class="flex items-center">
+        <div class="flex items-center gap-2">
           <el-button
             color="#CC6600"
             type="primary"
@@ -1499,11 +1964,439 @@ defineExpose({
   </div>
 
   <ResultDialog ref="resultDialogRef" />
+
+  <!-- 结果图预览检查对话框 -->
+  <el-dialog
+    v-model="showPreviewDialog"
+    title="检查生成结果图"
+    width="1400px"
+    :close-on-click-modal="false"
+  >
+    <div class="preview-dialog-content">
+      <div class="mb-4 flex items-center justify-between">
+        <div class="text-sm text-gray-600">
+          请检查以下生成的结果图，旁边是配置信息方便核对，如有需要可添加备注后点击重新生成，确认无误后点击"确定导出"
+        </div>
+        <div class="flex items-center gap-3">
+          <div v-if="Object.keys(validationResults).length > 0" class="text-sm">
+            <span class="text-green-600">
+              ✓ 通过:
+              {{
+                Object.values(validationResults).filter(r => r.passed).length
+              }}
+            </span>
+            <span class="mx-2">|</span>
+            <span class="text-red-500">
+              ✗ 问题:
+              {{
+                Object.values(validationResults).filter(r => !r.passed).length
+              }}
+            </span>
+          </div>
+          <el-button
+            type="warning"
+            :icon="CircleCheck"
+            :loading="isAllValidating"
+            @click="validateAllImages"
+          >
+            {{ isAllValidating ? "AI校验中..." : "AI校验" }}
+          </el-button>
+        </div>
+      </div>
+
+      <div
+        class="preview-images-list"
+        style="max-height: 700px; overflow-y: auto"
+      >
+        <div
+          v-for="(row, index) in importedDataList"
+          :key="row._id"
+          class="preview-item flex gap-4 p-5 mb-4 bg-gray-50 rounded-lg"
+          :class="{
+            'border-2 border-green-400 bg-green-50':
+              validationResults[index]?.passed,
+            'border-2 border-red-400 bg-red-50':
+              validationResults[index] && !validationResults[index]?.passed
+          }"
+        >
+          <div class="flex flex-col items-center gap-2">
+            <div
+              class="preview-number flex items-center justify-center w-12 h-12 bg-purple-600 text-white rounded-full font-bold text-xl flex-shrink-0"
+            >
+              {{ index + 1 }}
+            </div>
+
+            <!-- 校验结果标识 -->
+            <div
+              v-if="validationResults[index]"
+              class="flex flex-col items-center"
+            >
+              <div
+                v-if="validationResults[index].passed"
+                class="w-8 h-8 bg-green-500 text-white rounded-full flex items-center justify-center text-xl font-bold"
+              >
+                ✓
+              </div>
+              <div
+                v-else
+                class="w-8 h-8 bg-red-500 text-white rounded-full flex items-center justify-center text-xl font-bold"
+              >
+                ✗
+              </div>
+            </div>
+
+            <!-- 单个校验按钮 -->
+            <el-button
+              v-else
+              type="info"
+              size="small"
+              :loading="validatingIndex === index"
+              class="text-xs"
+              @click="validateSingleImage(index)"
+            >
+              校验
+            </el-button>
+          </div>
+
+          <div class="preview-image-config-wrapper flex-[2.5] flex gap-4">
+            <div class="flex-1">
+              <div
+                v-if="regeneratingIndex === index"
+                class="flex items-center justify-center w-full h-96 bg-gray-200 rounded-lg"
+              >
+                <el-icon class="is-loading text-7xl text-purple-600"
+                  ><loading
+                /></el-icon>
+              </div>
+              <img
+                v-else-if="generatedResults[row._id]?.[0]"
+                :src="generatedResults[row._id][0]"
+                :alt="`第${index + 1}张结果图`"
+                class="w-full h-96 object-contain border border-gray-200 rounded-lg cursor-pointer hover:shadow-md transition-shadow"
+                @click="handlePreviewImage(generatedResults[row._id][0], row)"
+              />
+              <div
+                v-else
+                class="flex items-center justify-center w-full h-96 bg-gray-100 rounded-lg text-gray-400 text-lg"
+              >
+                暂无结果
+              </div>
+            </div>
+
+            <div
+              class="preview-config-wrapper w-56 flex-shrink-0 flex flex-col h-96"
+            >
+              <!-- 配置信息 -->
+              <div
+                class="bg-white rounded-lg border border-gray-200 overflow-hidden flex flex-col flex-1"
+              >
+                <div
+                  class="px-3 pt-3 pb-2 bg-white border-b border-gray-100 flex-shrink-0"
+                >
+                  <h4 class="font-bold text-gray-800 text-xs">配置信息</h4>
+                </div>
+                <div class="px-3 pb-3 overflow-y-auto flex-1">
+                  <div class="config-items space-y-1 pt-1">
+                    <div
+                      v-for="(value, key) in getConfigDisplay(row)"
+                      :key="key"
+                      class="config-item flex gap-1"
+                    >
+                      <span
+                        class="config-label font-medium text-gray-500 w-14 flex-shrink-0 text-right text-[10px]"
+                        >{{ key }}：</span
+                      >
+                      <span
+                        class="config-value text-gray-700 break-all text-[10px]"
+                        >{{ value }}</span
+                      >
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div
+            class="preview-right-wrapper w-52 flex-shrink-0 flex flex-col gap-4"
+          >
+            <div
+              class="remark-section bg-white p-3 rounded-lg border border-gray-200"
+            >
+              <label class="block text-xs font-medium text-gray-700 mb-2">
+                生成效果备注（重新生成时生效）
+              </label>
+              <el-input
+                v-model="previewRemarks[index]"
+                type="textarea"
+                :rows="4"
+                placeholder="例如：颜色调亮一点，风格更写实..."
+                class="text-xs"
+                size="small"
+              />
+            </div>
+
+            <div class="preview-action flex justify-end">
+              <el-button
+                type="primary"
+                size="default"
+                :icon="Refresh"
+                :loading="regeneratingIndex === index"
+                @click="regenerateInPreview(index)"
+              >
+                重新生成
+              </el-button>
+            </div>
+
+            <!-- AI校验结果 - 移动到这里 -->
+            <div
+              v-if="validationResults[index]"
+              class="rounded-lg border p-3 flex-shrink-0"
+              :class="
+                validationResults[index].passed
+                  ? 'bg-green-50 border-green-200'
+                  : 'bg-red-50 border-red-200'
+              "
+              style="max-height: 300px; overflow-y: auto"
+            >
+              <h4
+                class="font-bold mb-2 text-xs"
+                :class="
+                  validationResults[index].passed
+                    ? 'text-green-800'
+                    : 'text-red-800'
+                "
+              >
+                {{
+                  validationResults[index].passed ? "✓ 校验通过" : "✗ 发现问题"
+                }}
+              </h4>
+
+              <div
+                v-if="
+                  !validationResults[index].passed &&
+                  validationResults[index].issues.length > 0
+                "
+                class="mb-2"
+              >
+                <p class="text-xs text-red-700 font-medium mb-1">问题列表：</p>
+                <ul
+                  class="text-[10px] text-red-600 list-disc list-inside space-y-1"
+                >
+                  <li
+                    v-for="(issue, issueIndex) in validationResults[index]
+                      .issues"
+                    :key="issueIndex"
+                  >
+                    {{ issue }}
+                  </li>
+                </ul>
+              </div>
+
+              <div v-if="validationResults[index].suggestion">
+                <p class="text-[10px] text-gray-600 font-medium mb-1">建议：</p>
+                <p
+                  class="text-[10px]"
+                  :class="
+                    validationResults[index].passed
+                      ? 'text-green-700'
+                      : 'text-red-700'
+                  "
+                >
+                  {{ validationResults[index].suggestion }}
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <template #footer>
+      <span class="dialog-footer">
+        <el-button @click="showPreviewDialog = false">取消</el-button>
+        <el-button type="primary" @click="confirmFromPreview"
+          >确定导出</el-button
+        >
+      </span>
+    </template>
+  </el-dialog>
+
+  <el-dialog
+    v-model="showExportDialog"
+    title="批量导出设置"
+    width="450px"
+    :close-on-click-modal="false"
+  >
+    <div class="export-dialog-content">
+      <el-form label-width="100px">
+        <el-form-item label="导出宽度">
+          <el-input-number
+            v-model="exportWidth"
+            :min="100"
+            :max="4096"
+            :step="100"
+            placeholder="请输入宽度"
+            style="width: 100%"
+            controls-position="right"
+          />
+          <div class="text-xs text-gray-500 mt-1">
+            范围：100-4096px，默认 1440px
+          </div>
+        </el-form-item>
+        <el-form-item label="导出高度">
+          <el-input-number
+            v-model="exportHeight"
+            :min="100"
+            :max="4096"
+            :step="100"
+            placeholder="留空自适应"
+            style="width: 100%"
+            controls-position="right"
+          />
+          <div class="text-xs text-gray-500 mt-1">
+            范围：100-4096px，留空则根据宽度自适应
+          </div>
+        </el-form-item>
+        <el-form-item label="最大大小(MB)">
+          <el-input-number
+            v-model="exportMaxSizeMB"
+            :min="0.5"
+            :max="10"
+            :step="0.5"
+            :precision="1"
+            placeholder="留空不压缩"
+            style="width: 100%"
+            controls-position="right"
+          />
+          <div class="text-xs text-gray-500 mt-1">
+            范围：0.5-10MB，留空则不限制大小（PNG 格式）
+          </div>
+        </el-form-item>
+        <el-form-item v-if="exportMaxSizeMB" label="优先 PNG">
+          <el-switch v-model="exportPreferPNG" />
+          <span class="text-xs text-gray-500 ml-2">
+            开启后优先尝试 PNG 压缩，PNG 无法压缩到目标大小时才使用 JPEG
+          </span>
+        </el-form-item>
+        <el-form-item label="导出数量">
+          <span>{{ importedDataList.length }} 张图片</span>
+        </el-form-item>
+      </el-form>
+    </div>
+    <template #footer>
+      <span class="dialog-footer">
+        <el-button @click="showExportDialog = false">取消</el-button>
+        <el-button type="primary" @click="confirmExport"> 确认导出 </el-button>
+      </span>
+    </template>
+  </el-dialog>
 </template>
 
 <style scoped>
 .empty-data-tip {
   color: #909399;
+}
+
+.preview-dialog-content {
+  padding: 10px 0;
+}
+
+.preview-item {
+  transition: all 0.2s ease;
+}
+
+.preview-item:hover {
+  background-color: #f0f4ff !important;
+}
+
+.preview-number {
+  box-shadow: 0 2px 8px rgba(83, 76, 231, 0.3);
+}
+
+.preview-image-wrapper {
+  position: relative;
+}
+
+.preview-right-wrapper {
+  position: relative;
+}
+
+.preview-config-wrapper {
+  position: relative;
+}
+
+.config-item {
+  padding: 2px 0;
+}
+
+.remark-section {
+  position: relative;
+}
+
+.progress-container {
+  background: linear-gradient(135deg, #f0f4ff 0%, #f5f7fa 100%);
+  border-radius: 10px;
+  padding: 20px;
+  box-shadow: 0 2px 8px rgba(83, 76, 231, 0.1);
+  border: 1px solid rgba(83, 76, 231, 0.1);
+  animation: fadeIn 0.3s ease-out;
+}
+
+.progress-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #534ce7;
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.progress-title::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  background-color: #534ce7;
+  border-radius: 50%;
+  animation: pulse 1.5s infinite;
+}
+
+.animated-progress :deep(.el-progress-bar__outer) {
+  border-radius: 6px;
+  overflow: hidden;
+  background-color: #e6e9f0;
+}
+
+.animated-progress :deep(.el-progress-bar__inner) {
+  border-radius: 6px;
+  background: linear-gradient(90deg, #534ce7 0%, #7a6ff0 100%);
+  transition: width 0.4s ease-out;
+  position: relative;
+  overflow: hidden;
+}
+
+.animated-progress :deep(.el-progress-bar__inner::after) {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  right: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.3) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  animation: shimmer 2s infinite;
+}
+
+.animated-progress :deep(.el-progress__text) {
+  font-size: 14px;
+  font-weight: 600;
+  color: #534ce7;
 }
 
 .rotating-progress-circle :deep(.el-progress-circle__track),
@@ -1518,6 +2411,38 @@ defineExpose({
   }
   to {
     transform: rotate(360deg);
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.5;
+    transform: scale(1.2);
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
   }
 }
 </style>

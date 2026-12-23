@@ -19,27 +19,37 @@ const { statusName } = defineProps(["statusName"]);
 
 <style lang="scss" scoped>
 .item {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 54px;
+  min-width: 54px;
   height: 22px;
-  font-weight: 500;
-  border-radius: 10px;
-  color: #000;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #606266;
+  white-space: nowrap;
+  border-radius: 6px;
 }
 
+/* 单色系：待处理(最浅) → 进行中(中) → 已完成(实)；已关闭用中性灰 */
 .low {
-  background-color: #f7e1d6;
+  color: var(--el-color-primary);
+  background-color: var(--el-color-primary-light-9);
 }
 
 .middle {
-  background-color: #eebda7;
+  color: var(--el-color-primary);
+  background-color: var(--el-color-primary-light-7);
 }
-.close{
-  background-color: #f23c3e;
-}
+
 .high {
-  background-color: #e89a79;
+  color: #fff;
+  background-color: var(--el-color-primary);
+}
+
+.close {
+  color: #8c8c8c;
+  background-color: #f2f3f5;
 }
 </style>

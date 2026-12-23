@@ -155,7 +155,8 @@ const fetchResultList = () => {
               ...item,
               ...examinationItem,
               dataSum: examinationItem.data.reduce(
-                (acc: number, cur: any) => acc + cur.value,
+                (acc: number, cur: any) =>
+                  (Number(acc) || 0) + (Number(cur.value) || 0),
                 0
               ),
               ...monthData
@@ -203,7 +204,7 @@ const handleExportForFinance = async () => {
 <template>
   <div>
     <el-card shadow="never">
-      <el-form :model="searchForm" inline>
+      <el-form :model="searchForm" inline class="search-form">
         <el-form-item label="考核人" prop="userName">
           <el-input
             v-model="searchForm.userName"
@@ -312,7 +313,20 @@ const handleExportForFinance = async () => {
 </template>
 
 <style lang="scss" scoped>
-.el-form-item {
-  margin-bottom: 0;
+.search-form {
+  :deep(.el-form) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+  }
+  :deep(.el-form-item) {
+    margin-bottom: 0;
+  }
+  :deep(.el-form-item:last-child) {
+    margin-left: auto;
+    display: flex;
+    gap: 8px;
+  }
 }
 </style>

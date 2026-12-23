@@ -94,18 +94,18 @@ useResizeObserver(appWrapperRef, entries => {
   width <= 760 ? setTheme("vertical") : setTheme(useAppStoreHook().layout);
   /** width app-wrapper类容器宽度
    * 0 < width <= 760 隐藏侧边栏
-   * 760 < width <= 990 折叠侧边栏
-   * width > 990 展开侧边栏
+   * 760 < width <= 1200 折叠侧边栏
+   * width > 1200 展开侧边栏
    */
   if (width > 0 && width <= 760) {
     toggle("mobile", false);
     isAutoCloseSidebar = true;
-  } else if (width > 760 && width <= 1990) {
+  } else if (width > 760 && width <= 1200) {
     if (isAutoCloseSidebar) {
       toggle("desktop", false);
       isAutoCloseSidebar = false;
     }
-  } else if (width > 1990 && !set.sidebar.isClickCollapse) {
+  } else if (width > 1200 && !set.sidebar.isClickCollapse) {
     toggle("desktop", true);
     isAutoCloseSidebar = true;
   } else {

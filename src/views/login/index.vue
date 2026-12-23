@@ -11,6 +11,7 @@ import User from "@iconify-icons/ri/user-3-fill";
 import { message } from "@/utils/message";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import { useUserStoreHook } from "@/store/modules/user";
+import { updateUserDisplay } from "@/utils/auth";
 import { initRouter, getTopMenu } from "@/router/utils";
 import { useNav } from "@/layout/hooks/useNav";
 import { useLayout } from "@/layout/hooks/useLayout";
@@ -79,12 +80,45 @@ const onLogin = async () => {
     .then((res: any) => {
       if (res.success) {
         return getUserCheck(res?.data)
-          .then((res: any) =>
+          .then((res: any) => {
             localStorage.setItem(
               "user-check-info",
               JSON.stringify({ ...res?.data })
-            )
-          )
+            );
+            // 任务系统 userId：优先钉钉 userid；没绑钉钉（dingId 为 null）的员工退回内部 id，
+            // 否则「分配给我的」用 null 查询，永远查不到任务
+            try {
+              const dd = JSON.parse(localStorage.getItem("ddUserInfo") || "{}");
+              const taskUserId = res?.data?.dingId || res?.data?.id || dd.userid;
+              localStorage.setItem(
+                "ddUserInfo",
+                JSON.stringify({
+                  ...dd,
+                  userid: taskUserId,
+                  dept_id_list: dd.dept_id_list?.length
+                    ? dd.dept_id_list
+                    : res?.data?.deptId
+                      ? [res.data.deptId]
+                      : dd.dept_id_list
+                })
+              );
+            } catch (e) {
+              console.error("更新 ddUserInfo 失败", e);
+            }
+            // 换号登录时刷新右上角人名/头像，避免残留上一个账号的显示
+            let ddName = "";
+            let ddAvatar: string | undefined;
+            try {
+              const ddNow = JSON.parse(localStorage.getItem("ddUserInfo") || "{}");
+              ddName = ddNow?.name || "";
+            } catch {
+              ddName = "";
+            }
+            updateUserDisplay({
+              username: ddName || res?.data?.username || "",
+              avatar: ddAvatar ?? ""
+            });
+          })
           .catch((error: any) => {
             console.error("获取用户信息失败:", error);
             message("获取用户信息失败:" + error.message, { type: "error" });
@@ -98,14 +132,50 @@ const onLogin = async () => {
           const redirectPath = localStorage.getItem("redirectPath") || "/";
           if (redirectPath.includes("/examination")) {
             return initRouter().then(() => {
-              router.push("/examination");
+              // 解析原始路径的 query 参数，加上 firstLogin 标记
+              const redirectUrl = new URL(redirectPath, window.location.origin);
+              const query: Record<string, string> = {};
+              redirectUrl.searchParams.forEach((value, key) => {
+                query[key] = value;
+              });
+              query.firstLogin = "true";
+              router.push({
+                path: "/examination",
+                query
+              });
             });
           } else if (redirectPath.includes("/aiDrawingApp")) {
             return initRouter().then(() => {
+              // 解析原始路径的 query 参数，加上 firstLogin 标记
+              const redirectUrl = new URL(redirectPath, window.location.origin);
+              const query: Record<string, string> = {};
+              redirectUrl.searchParams.forEach((value, key) => {
+                query[key] = value;
+              });
+              query.firstLogin = "true";
               router.push({
                 path: "/aiDrawingApp",
-                query: { firstLogin: "true" }
+                query
               });
+            });
+          } else if (redirectPath.includes("/workHoursBoard")) {
+            return initRouter().then(() => {
+              // 解析原始路径的 query 参数，加上 firstLogin 标记
+              const redirectUrl = new URL(redirectPath, window.location.origin);
+              const query: Record<string, string> = {};
+              redirectUrl.searchParams.forEach((value, key) => {
+                query[key] = value;
+              });
+              query.firstLogin = "true";
+              router.push({
+                path: "/workHoursBoard",
+                query
+              });
+            });
+          } else if (redirectPath.includes("/index")) {
+            // 任务消息链接：登录后按原完整路径回去（带 taskId/detailId）
+            return initRouter().then(() => {
+              router.push(redirectPath);
             });
           } else if (route.query.tabName == "worker") {
             return initRouter().then(() => {

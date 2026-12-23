@@ -72,6 +72,7 @@ const actualExportHeight = computed(() => {
 const calculateContainerHeight = (imageUrl: string) => {
   const img = new Image();
   img.onload = () => {
+    if (!dialogVisible.value || templateImgBase64.value !== imageUrl) return;
     const aspectRatio = img.height / img.width;
     containerHeight.value = Math.round(CONTAINER_WIDTH * aspectRatio);
   };
@@ -619,6 +620,7 @@ defineExpose({
             >
               <el-option label="800px 宽" value="800" />
               <el-option label="1400px 宽" value="1400" />
+              <el-option label="1440px 宽" value="1440" />
               <el-option label="2048px 宽" value="2048" />
               <el-option label="4096px 宽" value="4096" />
             </el-select>
