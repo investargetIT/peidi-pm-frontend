@@ -447,6 +447,13 @@ export const getMeetingRoomPage = (params: MeetingRoomBookPageParams) => {
   });
 };
 
+// 查询单条会议详情（用于深链直达且不在当前分页列表时兜底）
+export const getMeetingDetail = (id: number) => {
+  return http.request("get", baseUrlApi("/meeting-room/detail"), {
+    params: { id }
+  });
+};
+
 export interface MeetingRoomFileItem {
   uploadTime?: string;
   url?: string;

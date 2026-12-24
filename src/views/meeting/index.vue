@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, shallowRef, computed, watch, nextTick, onMounted, onBeforeUnmount } from "vue";
+import { useRoute } from "vue-router";
 import "@wangeditor/editor/dist/css/style.css";
 import { Editor, Toolbar } from "@wangeditor/editor-for-vue";
 import type {
@@ -26,6 +27,7 @@ import {
 } from "@element-plus/icons-vue";
 import {
   getMeetingRoomPage,
+  getMeetingDetail,
   getMeetingPermission,
   uploadMeetingFile,
   updateMeetingFileShared,
@@ -49,13 +51,23 @@ defineOptions({
   name: "MeetingList"
 });
 
+const route = useRoute();
 const roleFilter = ref<"" | MeetingRole>("");
 const isSuperAdmin = ref(false);
 const aiGenerating = ref(false);
 const leftCollapsed = ref(false);
 const rightCollapsed = ref(false);
+
+const getRouteMeetingId = (): number | null => {
+  const raw = route.query.id;
+  const id = Number(Array.isArray(raw) ? raw[0] : raw);
+  return Number.isFinite(id) && id > 0 ? id : null;
+};
+
+let pendingRouteMeetingId: number | null = getRouteMeetingId();
 const loading = ref(false);
 const tableData = ref<MeetingRoomBookItem[]>([]);
+const extraSelectedMeeting = ref<MeetingRoomBookItem | null>(null);
 const selectedId = ref<number | null>(null);
 const pageNo = ref(1);
 const pageSize = ref(20);
@@ -252,7 +264,12 @@ const formatDuration = (start?: string, end?: string) => {
 
 const selectedMeeting = computed<MeetingRoomBookItem | null>(() => {
   if (selectedId.value === null) return null;
-  return tableData.value.find(item => item.id === selectedId.value) || null;
+  const inList = tableData.value.find(item => item.id === selectedId.value);
+  if (inList) return inList;
+  if (extraSelectedMeeting.value?.id === selectedId.value) {
+    return extraSelectedMeeting.value;
+  }
+  return null;
 });
 
 const EDIT_WINDOW_DAYS = 7;
@@ -344,6 +361,27 @@ const getFileName = (url?: string) => {
   }
 };
 
+const loadMeetingDetailFallback = async (targetId: number) => {
+  try {
+    const res: any = await getMeetingDetail(targetId);
+    if (res && res.success === false) {
+      ElMessage.error(res.msg || "未找到该会议或无权限查看");
+      return false;
+    }
+    const detail: MeetingRoomBookItem | null = res?.data || null;
+    if (detail && detail.id) {
+      extraSelectedMeeting.value = detail;
+      selectedId.value = detail.id;
+      return true;
+    }
+    return false;
+  } catch (err: any) {
+    console.error("获取单条会议详情失败:", err);
+    ElMessage.error(err?.message || "获取会议详情失败");
+    return false;
+  }
+};
+
 const fetchMeetings = async () => {
   const seq = ++requestSeq;
   loading.value = true;
@@ -368,9 +406,25 @@ const fetchMeetings = async () => {
     tableData.value = records;
     total.value = res?.data?.total || 0;
 
-    if (records.length === 0) {
+    if (pendingRouteMeetingId !== null) {
+      const targetId = pendingRouteMeetingId;
+      pendingRouteMeetingId = null;
+      const target = records.find(item => item.id === targetId);
+      if (target) {
+        extraSelectedMeeting.value = null;
+        selectedId.value = target.id;
+      } else {
+        const loaded = await loadMeetingDetailFallback(targetId);
+        if (!loaded) {
+          selectedId.value = records.length > 0 ? records[0].id : null;
+        }
+      }
+    } else if (records.length === 0) {
       selectedId.value = null;
-    } else if (!records.some(item => item.id === selectedId.value)) {
+    } else if (
+      !records.some(item => item.id === selectedId.value) &&
+      extraSelectedMeeting.value?.id !== selectedId.value
+    ) {
       selectedId.value = records[0].id;
     }
   } catch (err: any) {
@@ -755,6 +809,7 @@ onBeforeUnmount(() => {
 });
 
 const selectMeeting = (item: MeetingRoomBookItem) => {
+  extraSelectedMeeting.value = null;
   selectedId.value = item.id;
 };
 
@@ -794,6 +849,22 @@ watch(selectedId, newId => {
     attendeesUnavailable.value = false;
   }
 });
+
+watch(
+  () => route.query.id,
+  async () => {
+    const targetId = getRouteMeetingId();
+    if (targetId === null) return;
+    const target = tableData.value.find(item => item.id === targetId);
+    if (target) {
+      extraSelectedMeeting.value = null;
+      selectedId.value = target.id;
+      pendingRouteMeetingId = null;
+    } else {
+      await loadMeetingDetailFallback(targetId);
+    }
+  }
+);
 
 onMounted(() => {
   fetchPermission();
