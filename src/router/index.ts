@@ -112,6 +112,28 @@ const routes = [
       }
     ]
   },
+  {
+    path: "/meeting",
+    name: "meetingRoot",
+    redirect: "/meeting/index",
+    component: Layout,
+    meta: {
+      icon: "ri:calendar-event-line",
+      title: "",
+      rank: 4
+    },
+    children: [
+      {
+        path: "/meeting/index",
+        name: "meeting",
+        component: () => import("@/views/meeting/index.vue"),
+        meta: {
+          title: "我的会议",
+          showParent: false
+        }
+      }
+    ]
+  },
   // {
   //   path: "/aiDrawing",
   //   name: "aiDrawing",

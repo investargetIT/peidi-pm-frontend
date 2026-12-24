@@ -33,6 +33,7 @@ overrides:
 allowBuilds:
   "@parcel/watcher": true
   canvas: true
+  es5-ext: set this to true or false
   esbuild: true
   vue-demi: true
 

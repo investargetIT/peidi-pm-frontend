@@ -406,3 +406,176 @@ export const getActiveDesignersWithRequests = (
     }
   );
 };
+
+export type MeetingRole = "ORGANIZER" | "ATTENDEE";
+
+export interface MeetingRoomBookItem {
+  id: number;
+  bookId: string;
+  title: string;
+  startTime: string;
+  endTime: string;
+  roomId?: string;
+  roomName?: string;
+  bookStatus?: string;
+  role?: MeetingRole | string;
+  roleLabel?: string;
+  isOrganizer?: boolean;
+  participated?: boolean;
+  responseStatus?: string;
+  docId?: string;
+  fileUrls?: string;
+  editable?: boolean;
+  editDeadline?: string;
+}
+
+export interface MeetingRoomBookPageParams {
+  role?: MeetingRole | "ALL";
+  pageNo: number;
+  pageSize: number;
+}
+
+// 查询当前用户会议室权限（是否超级管理员）
+export const getMeetingPermission = () => {
+  return http.request("get", baseUrlApi("/meeting-room/permission"));
+};
+
+// 分页查询与当前用户相关的会议列表
+export const getMeetingRoomPage = (params: MeetingRoomBookPageParams) => {
+  return http.request("get", baseUrlApi("/meeting-room/page"), {
+    params
+  });
+};
+
+export interface MeetingRoomFileItem {
+  uploadTime?: string;
+  url?: string;
+  shared?: boolean;
+}
+
+export interface MeetingRoomDoc {
+  id?: string;
+  meetingRoomBookId?: number;
+  lastUpdatedBy?: string;
+  lastUpdatedByName?: string;
+  summary?: string;
+  decisions?: string[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface MeetingRoomDocLog {
+  id?: string;
+  meetingRoomBookId?: number;
+  docId?: string;
+  action?: "CREATE" | "UPDATE" | string;
+  operatorUserId?: string;
+  operatorName?: string;
+  summary?: string;
+  decisions?: string[];
+  operatedAt?: string;
+}
+
+export interface MeetingRoomDocSaveReq {
+  meetingRoomBookId: number;
+  summary: string;
+  decisions: string[];
+}
+
+// 上传会议文件（multipart/form-data: meetingRoomBookId, file, shared）
+export const uploadMeetingFile = (data: FormData) => {
+  return http.request("post", baseUrlApi("/meeting-room/file/upload"), {
+    data,
+    headers: {
+      "Content-Type": "multipart/form-data"
+    }
+  });
+};
+
+// 保存或更新会议共享纪要与决策内容（MongoDB）
+export const saveMeetingDoc = (data: MeetingRoomDocSaveReq) => {
+  return http.request("post", baseUrlApi("/meeting-room/doc/save"), {
+    data
+  });
+};
+
+// 查询会议共享纪要与决策内容（MongoDB）
+export const getMeetingDoc = (meetingRoomBookId: number) => {
+  return http.request("get", baseUrlApi("/meeting-room/doc"), {
+    params: { meetingRoomBookId }
+  });
+};
+
+// 查询会议共享纪要与决策的编辑操作记录（最近 50 条）
+export const getMeetingDocLogs = (meetingRoomBookId: number) => {
+  return http.request("get", baseUrlApi("/meeting-room/doc/logs"), {
+    params: { meetingRoomBookId }
+  });
+};
+
+// 根据会议纪要 AI 生成决策与共识内容
+export const generateMeetingDecisions = (data: {
+  meetingRoomBookId: number;
+  summary: string;
+}) => {
+  return http.request("post", baseUrlApi("/meeting-room/doc/generate-decisions"), {
+    data
+  });
+};
+
+export interface SharedMeetingFileItem extends MeetingRoomFileItem {
+  attendeeId?: number;
+  userId?: string;
+  displayName?: string;
+  role?: MeetingRole | string;
+  roleLabel?: string;
+}
+
+// 查询同会议其他用户共享的文件列表
+export const getSharedMeetingFiles = (meetingRoomBookId: number) => {
+  return http.request("get", baseUrlApi("/meeting-room/file/shared"), {
+    params: { meetingRoomBookId }
+  });
+};
+
+export interface MeetingAttendeeItem {
+  id?: number;
+  userId?: string;
+  unionId?: string;
+  displayName?: string;
+  role?: MeetingRole | string;
+  roleLabel?: string;
+  isOrganizer?: boolean;
+  isOptional?: boolean;
+  responseStatus?: string;
+}
+
+// 查询会议参会人员列表
+export const getMeetingAttendees = (meetingRoomBookId: number) => {
+  return http.request("get", baseUrlApi("/meeting-room/attendees"), {
+    params: { meetingRoomBookId }
+  });
+};
+
+export interface MeetingRoomFileReq {
+  meetingRoomBookId: number;
+  url: string;
+  shared?: boolean;
+}
+
+// 切换已上传会议文件的共享状态
+export const updateMeetingFileShared = (data: MeetingRoomFileReq) => {
+  return http.request("post", baseUrlApi("/meeting-room/file/share"), {
+    data
+  });
+};
+
+// 删除已上传的会议文件
+export const deleteMeetingFile = (data: {
+  meetingRoomBookId: number;
+  url: string;
+}) => {
+  return http.request("post", baseUrlApi("/meeting-room/file/delete"), {
+    data
+  });
+};
