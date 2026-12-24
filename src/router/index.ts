@@ -4,6 +4,7 @@ import { getConfig } from "@/config";
 import NProgress from "@/utils/progress";
 import { buildHierarchyTree } from "@/utils/tree";
 import { repairTaskUserId } from "@/utils/taskUser";
+import { MEETING_ALLOWED_IDS, canViewMeeting } from "@/utils/permission";
 import remainingRouter from "./modules/remaining";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
 import { usePermissionStoreHook } from "@/store/modules/permission";
@@ -120,7 +121,9 @@ const routes = [
     meta: {
       icon: "ri:calendar-event-line",
       title: "",
-      rank: 4
+      rank: 4,
+      // 仅白名单用户（沈皓钰、杨世豪）可在侧边栏看到「我的会议」
+      whitelist: MEETING_ALLOWED_IDS
     },
     children: [
       {
@@ -355,6 +358,12 @@ router.beforeEach((to: ToRouteType, _from, next) => {
     whiteList.includes(to.fullPath) ? next(_from.fullPath) : next();
   }
   if (Cookies.get(multipleTabsKey) && userInfo) {
+    // 「我的会议」仅白名单用户（沈皓钰、杨世豪）可访问，直接输 URL 也拦截
+    if (to.path.startsWith("/meeting") && !canViewMeeting()) {
+      NProgress.done();
+      next({ path: "/error/403" });
+      return;
+    }
     if (to.meta?.roles && !isOneOfArray(to.meta?.roles, userInfo?.roles)) {
       next({ path: "/error/403" });
     }
@@ -423,11 +432,16 @@ router.beforeEach((to: ToRouteType, _from, next) => {
   }
 });
 
-/** 任务系统的三个路由：任务列表、我的、添加任务 */
-const TASK_SYSTEM_ROUTES = ["/index", "/my/index", "/addTask/index"];
+/** 任务系统的路由：任务列表、我的、添加任务、我的会议 */
+const TASK_SYSTEM_ROUTES = [
+  "/index",
+  "/my/index",
+  "/addTask/index",
+  "/meeting/index"
+];
 
 router.afterEach(to => {
-  // 仅在这三个路由给 body 挂 task-system，使其专属样式生效；
+  // 仅在这些路由给 body 挂 task-system，使其专属样式生效（含侧边栏白底 + 主题色激活胶囊）；
   // 其它路由（绩效 / AI 绘图等）不受任务系统样式影响
   document.body.classList.toggle(
     "task-system",

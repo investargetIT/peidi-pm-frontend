@@ -19,6 +19,7 @@ import {
 import { getConfig } from "@/config";
 import { buildHierarchyTree } from "@/utils/tree";
 import { userKey, type DataInfo } from "@/utils/auth";
+import { isCurrentUserIn } from "@/utils/permission";
 import { type menuType, routerArrays } from "@/layout/types";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
 import { usePermissionStoreHook } from "@/store/modules/permission";
@@ -54,10 +55,12 @@ function ascending(arr: any[]) {
   );
 }
 
-/** 过滤meta中showLink为false的菜单 */
+/** 过滤meta中showLink为false的菜单，以及不在meta.whitelist白名单内的菜单 */
 function filterTree(data: RouteComponent[]) {
   const newTree = cloneDeep(data).filter(
-    (v: { meta: { showLink: boolean } }) => v.meta?.showLink !== false
+    (v: { meta: { showLink: boolean; whitelist?: string[] } }) =>
+      v.meta?.showLink !== false &&
+      (!v.meta?.whitelist || isCurrentUserIn(v.meta.whitelist))
   );
   newTree.forEach(
     (v: { children }) => v.children && (v.children = filterTree(v.children))
@@ -245,7 +248,8 @@ function initRouter() {
   const routesTemp = [
     {
       path: "/aiDrawing",
-      name: "aiDrawing",
+      // 父路由名不能与子路由同名（vue-router 4.5+ 会直接抛错，导致 initRouter 中断、侧边栏一直 loading）
+      name: "aiDrawingRoot",
       redirect: "/aiDrawing/index",
       component: Layout,
       meta: {
