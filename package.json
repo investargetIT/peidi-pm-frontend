@@ -56,6 +56,8 @@
     "@types/fabric": "^5.3.11",
     "@vueuse/core": "^10.11.1",
     "@vueuse/motion": "^2.2.3",
+    "@wangeditor/editor": "^5.1.23",
+    "@wangeditor/editor-for-vue": "^5.1.12",
     "@zumer/snapdom": "^2.0.1",
     "animate.css": "^4.1.1",
     "axios": "^1.16.0",
