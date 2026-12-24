@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { ref, shallowRef, computed, watch, nextTick, onMounted, onBeforeUnmount } from "vue";
+import {
+  ref,
+  shallowRef,
+  computed,
+  watch,
+  nextTick,
+  onMounted,
+  onBeforeUnmount
+} from "vue";
 import { useRoute } from "vue-router";
 import "@wangeditor/editor/dist/css/style.css";
 import { Editor, Toolbar } from "@wangeditor/editor-for-vue";
@@ -8,23 +16,32 @@ import type {
   IToolbarConfig,
   IEditorConfig
 } from "@wangeditor/editor";
-import { ElMessage, type UploadRequestOptions } from "element-plus";
 import {
-  Clock,
-  Location,
-  Refresh,
-  Document,
-  Link,
-  User,
-  Upload,
-  Plus,
-  Delete,
-  Fold,
-  Expand,
-  DArrowRight,
-  DArrowLeft,
-  MagicStick
-} from "@element-plus/icons-vue";
+  ElMessage,
+  ElMessageBox,
+  type UploadRequestOptions
+} from "element-plus";
+import TimeIcon from "@iconify-icons/ri/time-line";
+import MapPinIcon from "@iconify-icons/ri/map-pin-line";
+import FileTextIcon from "@iconify-icons/ri/file-text-line";
+import UserIcon from "@iconify-icons/ri/user-line";
+import axios from "axios";
+import RefreshIcon from "@iconify-icons/ri/refresh-line";
+import UploadIcon from "@iconify-icons/ri/upload-2-line";
+import AddIcon from "@iconify-icons/ri/add-line";
+import DeleteIcon from "@iconify-icons/ri/delete-bin-line";
+import FullscreenIcon from "@iconify-icons/ri/fullscreen-line";
+import FullscreenExitIcon from "@iconify-icons/ri/fullscreen-exit-line";
+import HistoryIcon from "@iconify-icons/ri/history-line";
+import SaveIcon from "@iconify-icons/ri/save-3-line";
+import MagicIcon from "@iconify-icons/ri/sparkling-line";
+import MenuFoldIcon from "@iconify-icons/ri/menu-fold-line";
+import MenuUnfoldIcon from "@iconify-icons/ri/menu-unfold-line";
+import ArrowLeftDoubleIcon from "@iconify-icons/ri/arrow-left-double-line";
+import ArrowRightDoubleIcon from "@iconify-icons/ri/arrow-right-double-line";
+import InfoIcon from "@iconify-icons/ri/information-line";
+import DownloadIcon from "@iconify-icons/ri/download-2-line";
+import { useUserAvatarMap, useUserNameMap } from "@/utils/userNameMap";
 import {
   getMeetingRoomPage,
   getMeetingDetail,
@@ -57,6 +74,7 @@ const isSuperAdmin = ref(false);
 const aiGenerating = ref(false);
 const leftCollapsed = ref(false);
 const rightCollapsed = ref(false);
+const editorMaximized = ref(false);
 
 const getRouteMeetingId = (): number | null => {
   const raw = route.query.id;
@@ -91,6 +109,10 @@ const docLogsVisible = ref(false);
 const docLogsLoading = ref(false);
 const docLogs = ref<MeetingRoomDocLog[]>([]);
 const expandedLogId = ref<string | null>(null);
+const aiDecisionDialogVisible = ref(false);
+const aiDecisionCandidates = ref<string[]>([]);
+const aiDecisionSelected = ref<number[]>([]);
+const hoveredDecisionIndex = ref<number | null>(null);
 const autoSaveStatus = ref<"" | "pending" | "saving" | "saved" | "error">("");
 const autoSaveTimeText = ref("");
 const editorRef = shallowRef<IDomEditor>();
@@ -106,6 +128,21 @@ const handleEditorCreated = (editor: IDomEditor) => {
   if (!canEditMeeting.value) {
     editor.disable();
   }
+};
+
+const toggleEditorMaximize = () => {
+  editorMaximized.value = !editorMaximized.value;
+};
+
+const escapeHtml = (text: string) => {
+  const map: Record<string, string> = {
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  };
+  return text.replace(/[&<>"']/g, char => map[char] ?? char);
 };
 
 const normalizeSummaryHtml = (html: string) => {
@@ -150,16 +187,18 @@ const attendeesLoading = ref(false);
 const attendees = ref<MeetingAttendeeItem[]>([]);
 const attendeesUnavailable = ref(false);
 let attendeesSeq = 0;
+const avatarMap = useUserAvatarMap();
+const userNameMap = useUserNameMap();
 
-const STATUS_MAP: Record<
-  string,
-  { label: string; type: "success" | "warning" | "info" | "danger" }
-> = {
-  SUCCESS: { label: "已预定", type: "success" },
-  APPROVALING: { label: "审批中", type: "warning" },
-  CANCELLED: { label: "已取消", type: "info" },
-  REFUSED: { label: "已拒绝", type: "danger" },
-  INIT: { label: "初始", type: "info" }
+// 任务系统单色系：只用主色蓝的深浅表达状态权重（solid > medium > light > muted）
+type MeetingStatusTone = "solid" | "medium" | "light" | "muted";
+
+const STATUS_MAP: Record<string, { label: string; tone: MeetingStatusTone }> = {
+  SUCCESS: { label: "已预定", tone: "solid" },
+  APPROVALING: { label: "审批中", tone: "medium" },
+  CANCELLED: { label: "已取消", tone: "muted" },
+  REFUSED: { label: "已拒绝", tone: "muted" },
+  INIT: { label: "初始", tone: "light" }
 };
 
 const RESPONSE_STATUS_MAP: Record<string, string> = {
@@ -169,31 +208,45 @@ const RESPONSE_STATUS_MAP: Record<string, string> = {
   needsAction: "未回复"
 };
 
-const getStatusMeta = (status?: string) => {
-  if (!status) return { label: "-", type: "info" as const };
-  return STATUS_MAP[status] || { label: status, type: "info" as const };
+const getStatusMeta = (
+  status?: string
+): { label: string; tone: MeetingStatusTone } => {
+  if (!status) return { label: "-", tone: "muted" };
+  return STATUS_MAP[status] || { label: status, tone: "muted" };
 };
 
 interface MeetingStatusMeta {
-  key: "ongoing" | "upcoming" | "ended" | "approvaling" | "cancelled" | "refused" | "init";
+  key:
+    | "ongoing"
+    | "upcoming"
+    | "ended"
+    | "approvaling"
+    | "cancelled"
+    | "refused"
+    | "init";
   label: string;
-  tagType: "success" | "primary" | "warning" | "info" | "danger";
+  tone: MeetingStatusTone;
   muted: boolean;
 }
 
 const getMeetingStatusMeta = (item: MeetingRoomBookItem): MeetingStatusMeta => {
   const bookStatus = item.bookStatus;
   if (bookStatus === "CANCELLED") {
-    return { key: "cancelled", label: "已取消", tagType: "info", muted: true };
+    return { key: "cancelled", label: "已取消", tone: "muted", muted: true };
   }
   if (bookStatus === "REFUSED") {
-    return { key: "refused", label: "已拒绝", tagType: "danger", muted: true };
+    return { key: "refused", label: "已拒绝", tone: "muted", muted: true };
   }
   if (bookStatus === "APPROVALING") {
-    return { key: "approvaling", label: "审批中", tagType: "warning", muted: false };
+    return {
+      key: "approvaling",
+      label: "审批中",
+      tone: "medium",
+      muted: false
+    };
   }
   if (bookStatus === "INIT") {
-    return { key: "init", label: "待确认", tagType: "info", muted: false };
+    return { key: "init", label: "待确认", tone: "light", muted: false };
   }
   // SUCCESS 或空状态：按时间计算实时会议状态
   const now = Date.now();
@@ -206,23 +259,23 @@ const getMeetingStatusMeta = (item: MeetingRoomBookItem): MeetingStatusMeta => {
 
   if (!Number.isNaN(startMs) && !Number.isNaN(endMs)) {
     if (now < startMs) {
-      return { key: "upcoming", label: "未开始", tagType: "primary", muted: false };
+      return { key: "upcoming", label: "未开始", tone: "light", muted: false };
     }
     if (now >= startMs && now <= endMs) {
-      return { key: "ongoing", label: "进行中", tagType: "success", muted: false };
+      return { key: "ongoing", label: "进行中", tone: "solid", muted: false };
     }
-    return { key: "ended", label: "已结束", tagType: "info", muted: true };
+    return { key: "ended", label: "已结束", tone: "muted", muted: true };
   }
   if (!Number.isNaN(startMs)) {
     return now < startMs
-      ? { key: "upcoming", label: "未开始", tagType: "primary", muted: false }
-      : { key: "ended", label: "已结束", tagType: "info", muted: true };
+      ? { key: "upcoming", label: "未开始", tone: "light", muted: false }
+      : { key: "ended", label: "已结束", tone: "muted", muted: true };
   }
   const fallback = getStatusMeta(bookStatus);
   return {
     key: "upcoming",
     label: fallback.label,
-    tagType: fallback.type,
+    tone: fallback.tone,
     muted: false
   };
 };
@@ -288,10 +341,18 @@ const meetingEditState = computed(() => {
     };
   }
   if (item.bookStatus === "CANCELLED") {
-    return { canEdit: false, reason: "会议已取消，当前为只读状态", graceTip: "" };
+    return {
+      canEdit: false,
+      reason: "会议已取消，当前为只读状态",
+      graceTip: ""
+    };
   }
   if (item.bookStatus === "REFUSED") {
-    return { canEdit: false, reason: "会议已拒绝，当前为只读状态", graceTip: "" };
+    return {
+      canEdit: false,
+      reason: "会议已拒绝，当前为只读状态",
+      graceTip: ""
+    };
   }
   if (item.editable === false) {
     return {
@@ -358,6 +419,45 @@ const getFileName = (url?: string) => {
     return name ? decodeURIComponent(name) : url;
   } catch {
     return url.split("/").pop() || url;
+  }
+};
+
+const triggerFileDownload = (url: string, name: string, newWindow = false) => {
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  if (newWindow) {
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+  }
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+};
+
+// 对齐任务系统附件：点击文件直接下载（blob 下载 + 下载中/完成提示），不跳转当前页
+const handleDownloadFile = async (url?: string) => {
+  if (!url) return;
+  const fileName = getFileName(url);
+  const messageInfo = ElMessage({
+    message: `正在下载 ${fileName}，请稍后...`,
+    type: "info",
+    duration: 0
+  });
+  try {
+    const res = await axios.get(url, { responseType: "blob", timeout: 0 });
+    const blob = res.data instanceof Blob ? res.data : new Blob([res.data]);
+    const objectUrl = URL.createObjectURL(blob);
+    triggerFileDownload(objectUrl, fileName);
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    ElMessage.success(`文件 ${fileName} 下载完成`);
+  } catch (err) {
+    console.error("下载文件失败:", err);
+    // 无法直接下载时改为新窗口打开，避免当前页被替换
+    triggerFileDownload(url, fileName, true);
+    ElMessage.warning("无法直接下载，已在新窗口打开文件");
+  } finally {
+    messageInfo.close();
   }
 };
 
@@ -449,9 +549,29 @@ const sortedAttendees = computed<MeetingAttendeeItem[]>(() => {
   });
 });
 
+const getAttendeeName = (person: MeetingAttendeeItem) =>
+  person.displayName ||
+  userNameMap.value.get(String(person.userId || "")) ||
+  person.userId ||
+  "参会人";
+
 const getAvatarChar = (person: MeetingAttendeeItem) => {
-  const name = (person.displayName || person.userId || "人").trim();
-  return name.slice(-1);
+  const name = (
+    person.displayName ||
+    userNameMap.value.get(String(person.userId || "")) ||
+    ""
+  ).trim();
+  return name ? name.slice(0, 1).toUpperCase() : "人";
+};
+
+const getAttendeeAvatar = (person: MeetingAttendeeItem) => {
+  const direct = person.avatar || person.avatarUrl;
+  if (direct) return direct;
+  return (
+    avatarMap.value.get(String(person.userId || "")) ||
+    avatarMap.value.get(String(person.unionId || "")) ||
+    ""
+  );
 };
 
 const fetchAttendees = async (meetingRoomBookId: number) => {
@@ -584,6 +704,25 @@ const handleDeleteFile = async (file: MeetingRoomFileItem) => {
   }
 };
 
+const confirmDeleteFile = (file: MeetingRoomFileItem) => {
+  const current = selectedMeeting.value;
+  if (!current || !file.url || !canEditMeeting.value) return;
+  const fileName = getFileName(file.url);
+  ElMessageBox.confirm(
+    `确定删除文件「${escapeHtml(fileName)}」吗？<br/><br/>` +
+      `<div style="color:#f56c6c;font-weight:600;">⚠️ 删除后不可恢复。</div>`,
+    "删除确认",
+    {
+      type: "warning",
+      confirmButtonText: "删除",
+      cancelButtonText: "取消",
+      dangerouslyUseHTMLString: true
+    }
+  )
+    .then(() => handleDeleteFile(file))
+    .catch(() => {});
+};
+
 const handleUploadFile = async (options: UploadRequestOptions) => {
   const current = selectedMeeting.value;
   if (!current || !canEditMeeting.value) return;
@@ -618,8 +757,8 @@ const fetchDocLogs = async () => {
     const res: any = await getMeetingDocLogs(current.id);
     docLogs.value = Array.isArray(res?.data) ? res.data : [];
   } catch (err: any) {
-    console.error("获取纪要编辑记录失败:", err);
-    ElMessage.error(err?.message || "获取编辑记录失败");
+    console.error("获取纪要历史记录失败:", err);
+    ElMessage.error(err?.message || "获取历史记录失败");
     docLogs.value = [];
   } finally {
     docLogsLoading.value = false;
@@ -639,7 +778,10 @@ const toggleLogDetail = (id?: string) => {
 
 const stripHtmlSummary = (html?: string) => {
   if (!html) return "（空）";
-  const text = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  const text = html
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   return text || "（空）";
 };
 
@@ -647,8 +789,7 @@ const handleGenerateDecisions = async () => {
   const current = selectedMeeting.value;
   if (!current || !canEditMeeting.value) return;
   const plainText = (
-    editorRef.value?.getText?.() ||
-    docSummary.value.replace(/<[^>]+>/g, " ")
+    editorRef.value?.getText?.() || docSummary.value.replace(/<[^>]+>/g, " ")
   ).trim();
   if (!plainText) {
     ElMessage.warning("请先填写会议纪要内容");
@@ -665,25 +806,42 @@ const handleGenerateDecisions = async () => {
       return;
     }
     const generated: string[] = Array.isArray(res?.data) ? res.data : [];
-    const cleaned = generated.map(item => String(item).trim()).filter(Boolean);
+    const cleaned = Array.from(
+      new Set(generated.map(item => String(item).trim()).filter(Boolean))
+    );
     if (cleaned.length === 0) {
       ElMessage.info("未从会议纪要中提取到明确的决策与共识");
       return;
     }
     const existingSet = new Set(docDecisions.value.map(i => i.trim()));
-    const toAppend = cleaned.filter(item => !existingSet.has(item));
-    if (toAppend.length === 0) {
+    const candidates = cleaned.filter(item => !existingSet.has(item));
+    if (candidates.length === 0) {
       ElMessage.info("生成的决策与共识已存在于列表中");
       return;
     }
-    docDecisions.value.push(...toAppend);
-    ElMessage.success(`已生成并追加 ${toAppend.length} 条决策与共识`);
+    // 先生成候选列表，弹窗让用户自己勾选（默认全选）
+    aiDecisionCandidates.value = candidates;
+    aiDecisionSelected.value = candidates.map((_, index) => index);
+    aiDecisionDialogVisible.value = true;
   } catch (err: any) {
     console.error("AI 生成决策失败:", err);
     ElMessage.error(err?.message || "AI 生成决策失败");
   } finally {
     aiGenerating.value = false;
   }
+};
+
+const confirmAiDecisions = () => {
+  const selected = aiDecisionCandidates.value.filter((_, index) =>
+    aiDecisionSelected.value.includes(index)
+  );
+  if (selected.length === 0) {
+    ElMessage.warning("请至少勾选一条决策与共识");
+    return;
+  }
+  docDecisions.value.push(...selected);
+  aiDecisionDialogVisible.value = false;
+  ElMessage.success(`已添加 ${selected.length} 条决策与共识`);
 };
 
 const fetchPermission = async () => {
@@ -700,7 +858,28 @@ const addDecision = () => {
 };
 
 const removeDecision = (index: number) => {
-  docDecisions.value.splice(index, 1);
+  const content = (docDecisions.value[index] || "").trim();
+  const brief = content
+    ? `「${escapeHtml(
+        content.length > 30 ? `${content.slice(0, 30)}…` : content
+      )}」`
+    : `第 ${index + 1} 条`;
+  ElMessageBox.confirm(
+    `确定删除决策与共识${brief}吗？<br/><br/>` +
+      `<div style="color:#f56c6c;font-weight:600;">⚠️ 删除后不可恢复，并会自动保存。</div>`,
+    "删除确认",
+    {
+      type: "warning",
+      confirmButtonText: "删除",
+      cancelButtonText: "取消",
+      dangerouslyUseHTMLString: true
+    }
+  )
+    .then(() => {
+      docDecisions.value.splice(index, 1);
+      hoveredDecisionIndex.value = null;
+    })
+    .catch(() => {});
 };
 
 const saveDocInternal = async (isAuto: boolean) => {
@@ -803,9 +982,16 @@ watch(canEditMeeting, editable => {
   }
 });
 
+const handleGlobalKeydown = (event: KeyboardEvent) => {
+  if (event.key === "Escape" && editorMaximized.value) {
+    editorMaximized.value = false;
+  }
+};
+
 onBeforeUnmount(() => {
   clearAutoSaveTimer();
   editorRef.value?.destroy();
+  window.removeEventListener("keydown", handleGlobalKeydown);
 });
 
 const selectMeeting = (item: MeetingRoomBookItem) => {
@@ -818,6 +1004,12 @@ const handleRoleChange = () => {
   fetchMeetings();
 };
 
+const handleRoleFilterChange = (value: "" | MeetingRole) => {
+  if (roleFilter.value === value) return;
+  roleFilter.value = value;
+  handleRoleChange();
+};
+
 const handleCurrentChange = (page: number) => {
   pageNo.value = page;
   fetchMeetings();
@@ -825,6 +1017,11 @@ const handleCurrentChange = (page: number) => {
 
 watch(selectedId, newId => {
   clearAutoSaveTimer();
+  editorMaximized.value = false;
+  aiDecisionDialogVisible.value = false;
+  aiDecisionCandidates.value = [];
+  aiDecisionSelected.value = [];
+  hoveredDecisionIndex.value = null;
   if (newId !== null) {
     fetchDoc(newId);
     fetchSharedFiles(newId);
@@ -867,6 +1064,7 @@ watch(
 );
 
 onMounted(() => {
+  window.addEventListener("keydown", handleGlobalKeydown);
   fetchPermission();
   fetchMeetings();
 });
@@ -879,15 +1077,15 @@ onMounted(() => {
       <div
         v-if="leftCollapsed"
         class="collapsed-rail"
-        title="展开会议列表"
         @click="leftCollapsed = false"
       >
-        <el-button
-          :icon="Expand"
-          circle
-          size="small"
-          @click.stop="leftCollapsed = false"
-        />
+        <el-tooltip content="展开会议列表" placement="right" :show-after="150">
+          <el-button circle size="small" @click.stop="leftCollapsed = false">
+            <span class="btn-ico">
+              <IconifyIconOffline :icon="MenuUnfoldIcon" />
+            </span>
+          </el-button>
+        </el-tooltip>
         <span class="rail-label">我的会议</span>
         <span class="sidebar-count">{{ total }}</span>
       </div>
@@ -899,448 +1097,547 @@ onMounted(() => {
             <span class="sidebar-count">{{ total }}</span>
             <el-tag
               v-if="isSuperAdmin"
-              type="warning"
+              type="primary"
               effect="light"
               size="small"
+              round
             >
               超管
             </el-tag>
           </div>
           <div class="header-actions">
-            <el-button
-              :icon="Refresh"
-              circle
-              size="small"
-              :loading="loading"
-              title="刷新列表"
-              @click="fetchMeetings"
-            />
-            <el-button
-              :icon="Fold"
-              circle
-              size="small"
-              title="折叠列表"
-              @click="leftCollapsed = true"
-            />
+            <el-tooltip content="刷新列表" placement="top" :show-after="150">
+              <el-button
+                circle
+                size="small"
+                :loading="loading"
+                @click="fetchMeetings"
+              >
+                <span class="btn-ico">
+                  <IconifyIconOffline :icon="RefreshIcon" />
+                </span>
+              </el-button>
+            </el-tooltip>
+            <el-tooltip content="折叠列表" placement="top" :show-after="150">
+              <el-button circle size="small" @click="leftCollapsed = true">
+                <span class="btn-ico">
+                  <IconifyIconOffline :icon="MenuFoldIcon" />
+                </span>
+              </el-button>
+            </el-tooltip>
           </div>
         </div>
 
-      <div class="sidebar-filter">
-        <el-radio-group
-          v-model="roleFilter"
-          size="small"
-          class="role-tabs"
-          @change="handleRoleChange"
-        >
-          <el-radio-button value="">全部</el-radio-button>
-          <el-radio-button value="ORGANIZER">我主持</el-radio-button>
-          <el-radio-button value="ATTENDEE">我参与</el-radio-button>
-        </el-radio-group>
-      </div>
-
-      <div v-loading="loading" class="sidebar-list">
-        <el-empty
-          v-if="!loading && tableData.length === 0"
-          description="暂无相关会议"
-          :image-size="72"
-        />
-
-        <div
-          v-for="item in tableData"
-          :key="item.id"
-          class="meeting-item"
-          :class="{
-            'is-active': selectedId === item.id,
-            'is-muted': getMeetingStatusMeta(item).muted,
-            'is-ongoing': getMeetingStatusMeta(item).key === 'ongoing'
-          }"
-          @click="selectMeeting(item)"
-        >
-          <div class="meeting-item-top">
-            <span class="meeting-item-title" :title="item.title">
-              {{ item.title || "未命名会议" }}
-            </span>
-            <el-tag
-              :type="isHost(item) ? 'primary' : 'info'"
-              effect="light"
-              size="small"
-              class="shrink-0"
+        <div class="sidebar-filter">
+          <div class="seg-tabs" role="tablist" aria-label="会议角色筛选">
+            <button
+              type="button"
+              role="tab"
+              class="seg-tab"
+              :class="{ active: roleFilter === '' }"
+              :aria-selected="roleFilter === ''"
+              @click="handleRoleFilterChange('')"
             >
-              {{ item.roleLabel || (isHost(item) ? "主持" : "参与") }}
-            </el-tag>
+              全部
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="seg-tab"
+              :class="{ active: roleFilter === 'ORGANIZER' }"
+              :aria-selected="roleFilter === 'ORGANIZER'"
+              @click="handleRoleFilterChange('ORGANIZER')"
+            >
+              我主持
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="seg-tab"
+              :class="{ active: roleFilter === 'ATTENDEE' }"
+              :aria-selected="roleFilter === 'ATTENDEE'"
+              @click="handleRoleFilterChange('ATTENDEE')"
+            >
+              我参与
+            </button>
           </div>
+        </div>
 
-          <div class="meeting-item-meta">
-            <el-icon><Clock /></el-icon>
-            <span>{{ formatMeetingTime(item.startTime, item.endTime) }}</span>
-          </div>
+        <div v-loading="loading" class="sidebar-list">
+          <el-empty
+            v-if="!loading && tableData.length === 0"
+            description="暂无相关会议"
+            :image-size="72"
+          />
 
-          <div class="meeting-item-bottom">
-            <div class="meeting-item-location">
-              <el-icon><Location /></el-icon>
-              <span :title="item.roomName">{{ item.roomName || "-" }}</span>
+          <div
+            v-for="item in tableData"
+            :key="item.id"
+            class="meeting-item"
+            :class="{
+              'is-active': selectedId === item.id,
+              'is-muted': getMeetingStatusMeta(item).muted,
+              'is-ongoing': getMeetingStatusMeta(item).key === 'ongoing'
+            }"
+            @click="selectMeeting(item)"
+          >
+            <div class="meeting-item-top">
+              <el-tooltip
+                :content="item.title || '未命名会议'"
+                placement="top"
+                :show-after="300"
+              >
+                <span class="meeting-item-title">
+                  {{ item.title || "未命名会议" }}
+                </span>
+              </el-tooltip>
+              <el-tag
+                :type="isHost(item) ? 'primary' : 'info'"
+                effect="light"
+                size="small"
+                class="shrink-0"
+              >
+                {{ item.roleLabel || (isHost(item) ? "主持" : "参与") }}
+              </el-tag>
             </div>
-            <el-tag
-              :type="getMeetingStatusMeta(item).tagType"
-              effect="light"
-              size="small"
-              class="shrink-0 status-badge"
-            >
-              <span
-                class="status-dot"
-                :class="`dot-${getMeetingStatusMeta(item).key}`"
-              />
-              {{ getMeetingStatusMeta(item).label }}
-            </el-tag>
+
+            <div class="meeting-item-meta">
+              <IconifyIconOffline :icon="TimeIcon" />
+              <span>{{ formatMeetingTime(item.startTime, item.endTime) }}</span>
+            </div>
+
+            <div class="meeting-item-bottom">
+              <div class="meeting-item-location">
+                <IconifyIconOffline :icon="MapPinIcon" />
+                <el-tooltip
+                  :content="item.roomName || '-'"
+                  placement="top"
+                  :show-after="300"
+                >
+                  <span>{{ item.roomName || "-" }}</span>
+                </el-tooltip>
+              </div>
+              <el-tag
+                type="primary"
+                effect="light"
+                size="small"
+                class="shrink-0 status-badge status-tag"
+                :class="`tone-${getMeetingStatusMeta(item).tone}`"
+              >
+                <span
+                  class="status-dot"
+                  :class="`dot-${getMeetingStatusMeta(item).key}`"
+                />
+                {{ getMeetingStatusMeta(item).label }}
+              </el-tag>
+            </div>
           </div>
         </div>
-      </div>
 
-      <div v-if="total > pageSize" class="sidebar-pagination">
-        <el-pagination
-          v-model:current-page="pageNo"
-          :page-size="pageSize"
-          :total="total"
-          size="small"
-          layout="prev, pager, next"
-          background
-          @current-change="handleCurrentChange"
-        />
-      </div>
+        <div v-if="total > pageSize" class="sidebar-pagination">
+          <el-pagination
+            v-model:current-page="pageNo"
+            :page-size="pageSize"
+            :total="total"
+            size="small"
+            layout="prev, pager, next"
+            :pager-count="5"
+            @current-change="handleCurrentChange"
+          />
+        </div>
       </template>
     </aside>
 
     <!-- 右侧：会议详情 -->
     <main class="meeting-detail">
       <template v-if="selectedMeeting">
-        <div class="detail-header">
-          <div class="detail-header-main">
-            <h1 class="detail-title">
-              {{ selectedMeeting.title || "未命名会议" }}
-            </h1>
-            <div class="detail-badges">
-              <el-tag
-                :type="isHost(selectedMeeting) ? 'primary' : 'info'"
-                effect="light"
-              >
-                {{
-                  selectedMeeting.roleLabel ||
-                  (isHost(selectedMeeting) ? "主持" : "参与")
-                }}
-              </el-tag>
-              <el-tag
-                :type="getMeetingStatusMeta(selectedMeeting).tagType"
-                effect="light"
-                class="status-badge"
-              >
-                <span
-                  class="status-dot"
-                  :class="`dot-${getMeetingStatusMeta(selectedMeeting).key}`"
-                />
-                {{ getMeetingStatusMeta(selectedMeeting).label }}
-              </el-tag>
-            </div>
-          </div>
-        </div>
-
-        <el-alert
-          v-if="!canEditMeeting && meetingEditState.reason"
-          :title="meetingEditState.reason"
-          type="info"
-          :closable="false"
-          show-icon
-          class="edit-window-alert"
-        />
-        <el-alert
-          v-else-if="meetingEditState.graceTip"
-          :title="meetingEditState.graceTip"
-          type="warning"
-          :closable="false"
-          show-icon
-          class="edit-window-alert"
-        />
-
-        <!-- 基本信息 & 参会人员 左右分布 -->
-        <div class="info-attendee-grid">
-          <section class="detail-card info-card-section">
-            <h3 class="section-title">基本信息</h3>
-            <div class="info-rows">
-              <div class="info-row">
-                <div class="info-row-label">
-                  <span class="info-icon-pill">
-                    <el-icon><Clock /></el-icon>
-                  </span>
-                  <span>会议时间</span>
-                </div>
-                <div class="info-row-value">
-                  <span>
-                    {{
-                      formatMeetingTime(
-                        selectedMeeting.startTime,
-                        selectedMeeting.endTime
-                      )
-                    }}
-                  </span>
+        <div class="detail-scroll">
+          <div class="detail-header">
+            <div class="detail-header-main">
+              <h1 class="detail-title">
+                {{ selectedMeeting.title || "未命名会议" }}
+              </h1>
+              <div class="detail-badges">
+                <el-tag
+                  :type="isHost(selectedMeeting) ? 'primary' : 'info'"
+                  effect="light"
+                >
+                  {{
+                    selectedMeeting.roleLabel ||
+                    (isHost(selectedMeeting) ? "主持" : "参与")
+                  }}
+                </el-tag>
+                <el-tag
+                  type="primary"
+                  effect="light"
+                  class="status-badge status-tag"
+                  :class="`tone-${getMeetingStatusMeta(selectedMeeting).tone}`"
+                >
                   <span
-                    v-if="
-                      formatDuration(
-                        selectedMeeting.startTime,
-                        selectedMeeting.endTime
-                      )
-                    "
-                    class="duration-pill"
-                  >
-                    {{
-                      formatDuration(
-                        selectedMeeting.startTime,
-                        selectedMeeting.endTime
-                      )
-                    }}
-                  </span>
-                </div>
+                    class="status-dot"
+                    :class="`dot-${getMeetingStatusMeta(selectedMeeting).key}`"
+                  />
+                  {{ getMeetingStatusMeta(selectedMeeting).label }}
+                </el-tag>
               </div>
-
-              <div class="info-row">
-                <div class="info-row-label">
-                  <span class="info-icon-pill">
-                    <el-icon><Location /></el-icon>
-                  </span>
-                  <span>会议地点</span>
-                </div>
-                <div class="info-row-value">
-                  {{ selectedMeeting.roomName || "-" }}
-                </div>
-              </div>
-
-              <div class="info-row">
-                <div class="info-row-label">
-                  <span class="info-icon-pill">
-                    <el-icon><Document /></el-icon>
-                  </span>
-                  <span>回复状态</span>
-                </div>
-                <div class="info-row-value">
-                  {{ getResponseLabel(selectedMeeting.responseStatus) }}
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <!-- 参会人员 -->
-          <section
-            v-loading="attendeesLoading"
-            class="detail-card info-card-section"
-          >
-            <div class="section-header">
-              <div class="section-title-group">
-                <h3 class="section-title">参会人员</h3>
-                <span class="section-count">{{ attendees.length }} 人</span>
-              </div>
-              <el-button
-                :icon="Refresh"
-                circle
-                size="small"
-                :loading="attendeesLoading"
-                title="刷新参会人员"
-                @click="fetchAttendees(selectedMeeting.id)"
-              />
-            </div>
-
-            <div v-if="attendeesUnavailable" class="section-empty shared-tip">
-              获取参会人员失败，请点击右上角重试
-            </div>
-
-            <div v-else-if="sortedAttendees.length > 0" class="attendee-grid">
-              <div
-                v-for="(person, idx) in sortedAttendees"
-                :key="person.id || person.unionId || person.userId || idx"
-                class="attendee-chip"
-                :class="{ 'is-host': isAttendeeHost(person) }"
-              >
-                <span
-                  class="attendee-avatar"
-                  :class="{ 'is-host': isAttendeeHost(person) }"
-                >
-                  {{ getAvatarChar(person) }}
-                </span>
-                <div class="attendee-meta">
-                  <div class="attendee-name-row">
-                    <span class="attendee-name">
-                      {{ person.displayName || person.userId || "参会人" }}
-                    </span>
-                    <el-tag
-                      v-if="isAttendeeHost(person)"
-                      type="primary"
-                      size="small"
-                      effect="light"
-                    >
-                      主持
-                    </el-tag>
-                  </div>
-                  <span class="attendee-status">
-                    {{ getResponseLabel(person.responseStatus) }}
-                    <template v-if="person.isOptional"> · 可选</template>
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div v-else class="section-empty">暂无参会人员记录</div>
-          </section>
-        </div>
-
-        <!-- 会议纪要与决策（MongoDB） -->
-        <section v-loading="docLoading" class="detail-card">
-          <div class="section-header">
-            <div class="section-title-group">
-              <h3 class="section-title">会议纪要与决策</h3>
-              <el-tag type="success" effect="light" size="small">
-                参会人员共享
-              </el-tag>
-              <span
-                v-if="autoSaveStatus === 'saving'"
-                class="autosave-status is-saving"
-              >
-                自动保存中...
-              </span>
-              <span
-                v-else-if="autoSaveStatus === 'pending'"
-                class="autosave-status is-pending"
-              >
-                待自动保存...
-              </span>
-              <span
-                v-else-if="autoSaveStatus === 'saved'"
-                class="autosave-status is-saved"
-              >
-                已自动保存 {{ autoSaveTimeText }}
-              </span>
-              <span
-                v-else-if="autoSaveStatus === 'error'"
-                class="autosave-status is-error"
-              >
-                自动保存失败，请点击保存
-              </span>
-              <span v-else-if="docUpdatedAt" class="section-count">
-                最近保存：{{ docUpdatedAt.replace("T", " ").slice(0, 19) }}
-                <template v-if="docLastUpdatedByName">
-                  · {{ docLastUpdatedByName }}
-                </template>
-              </span>
-            </div>
-            <div class="header-actions">
-              <el-button
-                size="small"
-                :icon="Clock"
-                plain
-                @click="openDocLogsDrawer"
-              >
-                编辑记录
-              </el-button>
-              <el-button
-                type="primary"
-                size="small"
-                :loading="docSaving"
-                :disabled="!canEditMeeting"
-                @click="handleSaveDoc"
-              >
-                保存纪要
-              </el-button>
             </div>
           </div>
 
-          <div class="doc-editor">
-            <div class="editor-block">
-              <label class="editor-label">会议纪要</label>
-              <div
-                class="rich-editor-wrap"
-                :class="{ 'is-disabled': !canEditMeeting }"
-              >
-                <Toolbar
-                  :editor="editorRef"
-                  :defaultConfig="toolbarConfig"
-                  mode="default"
-                  class="rich-editor-toolbar"
-                />
-                <Editor
-                  v-model="docSummary"
-                  :defaultConfig="editorConfig"
-                  mode="default"
-                  class="rich-editor-body"
-                  @onCreated="handleEditorCreated"
-                />
-              </div>
-            </div>
+          <div
+            v-if="!canEditMeeting && meetingEditState.reason"
+            class="edit-window-tip"
+          >
+            <IconifyIconOffline :icon="InfoIcon" />
+            <span>{{ meetingEditState.reason }}</span>
+          </div>
+          <div v-else-if="meetingEditState.graceTip" class="edit-window-tip">
+            <IconifyIconOffline :icon="InfoIcon" />
+            <span>{{ meetingEditState.graceTip }}</span>
+          </div>
 
-            <div class="editor-block">
-              <div class="editor-label-row">
-                <label class="editor-label">
-                  决策与共识（{{ docDecisions.length }}）
-                </label>
-                <div v-if="canEditMeeting" class="decision-actions">
-                  <el-button
-                    size="small"
-                    type="primary"
-                    plain
-                    :icon="MagicStick"
-                    :loading="aiGenerating"
-                    @click="handleGenerateDecisions"
-                  >
-                    AI 生成决策
-                  </el-button>
-                  <el-button
-                    size="small"
-                    link
-                    type="primary"
-                    :icon="Plus"
-                    @click="addDecision"
-                  >
-                    新增决策
-                  </el-button>
+          <!-- 基本信息 & 参会人员 左右分布 -->
+          <div class="info-attendee-grid">
+            <section class="detail-card info-card-section">
+              <h3 class="section-title">基本信息</h3>
+              <div class="info-rows">
+                <div class="info-row">
+                  <div class="info-row-label">
+                    <span class="info-icon-pill">
+                      <IconifyIconOffline :icon="TimeIcon" />
+                    </span>
+                    <span>会议时间</span>
+                  </div>
+                  <div class="info-row-value">
+                    <span>
+                      {{
+                        formatMeetingTime(
+                          selectedMeeting.startTime,
+                          selectedMeeting.endTime
+                        )
+                      }}
+                    </span>
+                    <span
+                      v-if="
+                        formatDuration(
+                          selectedMeeting.startTime,
+                          selectedMeeting.endTime
+                        )
+                      "
+                      class="duration-pill"
+                    >
+                      {{
+                        formatDuration(
+                          selectedMeeting.startTime,
+                          selectedMeeting.endTime
+                        )
+                      }}
+                    </span>
+                  </div>
+                </div>
+
+                <div class="info-row">
+                  <div class="info-row-label">
+                    <span class="info-icon-pill">
+                      <IconifyIconOffline :icon="MapPinIcon" />
+                    </span>
+                    <span>会议地点</span>
+                  </div>
+                  <div class="info-row-value">
+                    {{ selectedMeeting.roomName || "-" }}
+                  </div>
+                </div>
+
+                <div class="info-row">
+                  <div class="info-row-label">
+                    <span class="info-icon-pill">
+                      <IconifyIconOffline :icon="FileTextIcon" />
+                    </span>
+                    <span>回复状态</span>
+                  </div>
+                  <div class="info-row-value">
+                    {{ getResponseLabel(selectedMeeting.responseStatus) }}
+                  </div>
                 </div>
               </div>
+            </section>
 
-              <div v-if="docDecisions.length > 0" class="decision-list">
-                <div
-                  v-for="(_, index) in docDecisions"
-                  :key="index"
-                  class="decision-row"
+            <!-- 参会人员 -->
+            <section
+              v-loading="attendeesLoading"
+              class="detail-card info-card-section"
+            >
+              <div class="section-header">
+                <div class="section-title-group">
+                  <h3 class="section-title">参会人员</h3>
+                  <span class="section-count">{{ attendees.length }} 人</span>
+                </div>
+                <el-tooltip
+                  content="刷新参会人员"
+                  placement="top"
+                  :show-after="150"
                 >
-                  <span class="decision-index">{{ index + 1 }}</span>
-                  <el-input
-                    v-model="docDecisions[index]"
-                    type="textarea"
-                    :autosize="{ minRows: 1, maxRows: 4 }"
-                    :disabled="!canEditMeeting"
-                    placeholder="请输入决策与共识..."
-                    class="decision-input"
-                  />
                   <el-button
-                    v-if="canEditMeeting"
-                    :icon="Delete"
                     circle
                     size="small"
-                    type="danger"
-                    plain
-                    title="删除此条决策"
-                    @click="removeDecision(index)"
-                  />
+                    :loading="attendeesLoading"
+                    @click="fetchAttendees(selectedMeeting.id)"
+                  >
+                    <span class="btn-ico">
+                      <IconifyIconOffline :icon="RefreshIcon" />
+                    </span>
+                  </el-button>
+                </el-tooltip>
+              </div>
+
+              <div v-if="attendeesUnavailable" class="section-empty shared-tip">
+                获取参会人员失败，请点击右上角重试
+              </div>
+
+              <div v-else-if="sortedAttendees.length > 0" class="attendee-grid">
+                <div
+                  v-for="(person, idx) in sortedAttendees"
+                  :key="person.id || person.unionId || person.userId || idx"
+                  class="attendee-chip"
+                  :class="{ 'is-host': isAttendeeHost(person) }"
+                >
+                  <el-avatar
+                    :size="30"
+                    :src="getAttendeeAvatar(person)"
+                    class="attendee-avatar"
+                    :class="{ 'is-host': isAttendeeHost(person) }"
+                  >
+                    {{ getAvatarChar(person) }}
+                  </el-avatar>
+                  <div class="attendee-meta">
+                    <div class="attendee-name-row">
+                      <span class="attendee-name">
+                        {{ getAttendeeName(person) }}
+                      </span>
+                      <el-tag
+                        v-if="isAttendeeHost(person)"
+                        type="primary"
+                        size="small"
+                        effect="light"
+                      >
+                        主持
+                      </el-tag>
+                    </div>
+                    <span class="attendee-status">
+                      {{ getResponseLabel(person.responseStatus) }}
+                      <template v-if="person.isOptional"> · 可选</template>
+                    </span>
+                  </div>
                 </div>
               </div>
-              <div v-else class="section-empty decision-empty">
-                暂无决策与共识，点击「新增决策」添加
+
+              <div v-else class="section-empty">暂无参会人员记录</div>
+            </section>
+          </div>
+
+          <!-- 会议纪要与决策（MongoDB） -->
+          <section v-loading="docLoading" class="detail-card">
+            <div class="section-header">
+              <div class="section-title-group">
+                <h3 class="section-title">会议纪要与决策</h3>
+                <el-tag type="primary" effect="light" size="small">
+                  参会人员共享
+                </el-tag>
+                <span
+                  v-if="autoSaveStatus === 'saving'"
+                  class="autosave-status is-saving"
+                >
+                  自动保存中...
+                </span>
+                <span
+                  v-else-if="autoSaveStatus === 'pending'"
+                  class="autosave-status is-pending"
+                >
+                  待自动保存...
+                </span>
+                <span
+                  v-else-if="autoSaveStatus === 'saved'"
+                  class="autosave-status is-saved"
+                >
+                  已自动保存 {{ autoSaveTimeText }}
+                </span>
+                <span
+                  v-else-if="autoSaveStatus === 'error'"
+                  class="autosave-status is-error"
+                >
+                  自动保存失败，请点击保存
+                </span>
+                <span v-else-if="docUpdatedAt" class="section-count">
+                  最近保存：{{ docUpdatedAt.replace("T", " ").slice(0, 19) }}
+                  <template v-if="docLastUpdatedByName">
+                    · {{ docLastUpdatedByName }}
+                  </template>
+                </span>
+              </div>
+              <div class="header-actions">
+                <el-button size="small" @click="openDocLogsDrawer">
+                  <span class="btn-ico">
+                    <IconifyIconOffline :icon="HistoryIcon" />
+                  </span>
+                  <span>历史记录</span>
+                </el-button>
               </div>
             </div>
 
-            <div class="doc-card">
-              <el-icon class="doc-icon"><Document /></el-icon>
-              <span class="doc-label">关联文档 ID：</span>
-              <span class="mono-text">{{
-                selectedMeeting.docId || "保存后自动生成"
-              }}</span>
+            <div class="doc-editor">
+              <div
+                class="editor-block"
+                :class="{ 'is-maximized': editorMaximized }"
+              >
+                <div class="editor-label-row">
+                  <label class="editor-label">会议纪要</label>
+                  <el-tooltip
+                    :content="editorMaximized ? '还原编辑器' : '最大化编辑器'"
+                    placement="top"
+                    :show-after="150"
+                  >
+                    <el-button
+                      circle
+                      size="small"
+                      @click="toggleEditorMaximize"
+                    >
+                      <span class="btn-ico">
+                        <IconifyIconOffline
+                          :icon="
+                            editorMaximized
+                              ? FullscreenExitIcon
+                              : FullscreenIcon
+                          "
+                        />
+                      </span>
+                    </el-button>
+                  </el-tooltip>
+                </div>
+                <div
+                  class="rich-editor-wrap"
+                  :class="{ 'is-disabled': !canEditMeeting }"
+                >
+                  <Toolbar
+                    :editor="editorRef"
+                    :defaultConfig="toolbarConfig"
+                    mode="default"
+                    class="rich-editor-toolbar"
+                  />
+                  <Editor
+                    v-model="docSummary"
+                    :defaultConfig="editorConfig"
+                    mode="default"
+                    class="rich-editor-body"
+                    @onCreated="handleEditorCreated"
+                  />
+                </div>
+              </div>
+
+              <div class="editor-block">
+                <div class="editor-label-row">
+                  <label class="editor-label">
+                    决策与共识（{{ docDecisions.length }}）
+                  </label>
+                  <div v-if="canEditMeeting" class="decision-actions">
+                    <el-button
+                      size="small"
+                      type="primary"
+                      plain
+                      :loading="aiGenerating"
+                      @click="handleGenerateDecisions"
+                    >
+                      <span class="btn-ico">
+                        <IconifyIconOffline :icon="MagicIcon" />
+                      </span>
+                      <span>AI 生成决策</span>
+                    </el-button>
+                    <el-button
+                      size="small"
+                      type="primary"
+                      plain
+                      @click="addDecision"
+                    >
+                      <span class="btn-ico">
+                        <IconifyIconOffline :icon="AddIcon" />
+                      </span>
+                      <span>新增决策</span>
+                    </el-button>
+                  </div>
+                </div>
+
+                <div v-if="docDecisions.length > 0" class="decision-list">
+                  <div
+                    v-for="(_, index) in docDecisions"
+                    :key="index"
+                    class="decision-row"
+                    :class="{
+                      'is-delete-hover': hoveredDecisionIndex === index
+                    }"
+                  >
+                    <span class="decision-index">{{ index + 1 }}</span>
+                    <el-input
+                      v-model="docDecisions[index]"
+                      type="textarea"
+                      :autosize="{ minRows: 1, maxRows: 4 }"
+                      :disabled="!canEditMeeting"
+                      placeholder="请输入决策与共识..."
+                      class="decision-input"
+                    />
+                    <span
+                      v-if="canEditMeeting"
+                      class="icon-btn-wrap"
+                      @mouseenter="hoveredDecisionIndex = index"
+                      @mouseleave="hoveredDecisionIndex = null"
+                    >
+                      <el-tooltip
+                        content="删除此条决策"
+                        placement="top"
+                        :show-after="150"
+                      >
+                        <el-button
+                          link
+                          type="danger"
+                          size="small"
+                          @click="removeDecision(index)"
+                        >
+                          <span class="btn-ico">
+                            <IconifyIconOffline :icon="DeleteIcon" />
+                          </span>
+                        </el-button>
+                      </el-tooltip>
+                    </span>
+                  </div>
+                </div>
+                <div v-else class="section-empty decision-empty">
+                  暂无决策与共识，点击「新增决策」添加
+                </div>
+              </div>
+
+              <div class="doc-card">
+                <span class="doc-icon">
+                  <IconifyIconOffline :icon="FileTextIcon" />
+                </span>
+                <span class="doc-label">关联文档 ID：</span>
+                <span class="mono-text">{{
+                  selectedMeeting.docId || "保存后自动生成"
+                }}</span>
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
+        </div>
+
+        <div class="detail-save-bar">
+          <el-button
+            type="primary"
+            :loading="docSaving"
+            :disabled="!canEditMeeting"
+            @click="handleSaveDoc"
+          >
+            <span class="btn-ico">
+              <IconifyIconOffline :icon="SaveIcon" />
+            </span>
+            <span>保存纪要</span>
+          </el-button>
+        </div>
       </template>
 
       <div v-else class="detail-empty">
@@ -1356,15 +1653,15 @@ onMounted(() => {
       <div
         v-if="rightCollapsed"
         class="collapsed-rail"
-        title="展开会议文件"
         @click="rightCollapsed = false"
       >
-        <el-button
-          :icon="DArrowLeft"
-          circle
-          size="small"
-          @click.stop="rightCollapsed = false"
-        />
+        <el-tooltip content="展开会议文件" placement="left" :show-after="150">
+          <el-button circle size="small" @click.stop="rightCollapsed = false">
+            <span class="btn-ico">
+              <IconifyIconOffline :icon="ArrowLeftDoubleIcon" />
+            </span>
+          </el-button>
+        </el-tooltip>
         <span class="rail-label">会议文件</span>
         <span class="sidebar-count">
           {{ parsedFiles.length + sharedFiles.length }}
@@ -1380,22 +1677,34 @@ onMounted(() => {
             </span>
           </div>
           <div class="header-actions">
-            <el-button
+            <el-tooltip
               v-if="selectedMeeting"
-              :icon="Refresh"
-              circle
-              size="small"
-              :loading="sharedLoading"
-              title="刷新共享文件"
-              @click="fetchSharedFiles(selectedMeeting.id)"
-            />
-            <el-button
-              :icon="DArrowRight"
-              circle
-              size="small"
-              title="折叠会议文件"
-              @click="rightCollapsed = true"
-            />
+              content="刷新共享文件"
+              placement="top"
+              :show-after="150"
+            >
+              <el-button
+                circle
+                size="small"
+                :loading="sharedLoading"
+                @click="fetchSharedFiles(selectedMeeting.id)"
+              >
+                <span class="btn-ico">
+                  <IconifyIconOffline :icon="RefreshIcon" />
+                </span>
+              </el-button>
+            </el-tooltip>
+            <el-tooltip
+              content="折叠会议文件"
+              placement="top"
+              :show-after="150"
+            >
+              <el-button circle size="small" @click="rightCollapsed = true">
+                <span class="btn-ico">
+                  <IconifyIconOffline :icon="ArrowRightDoubleIcon" />
+                </span>
+              </el-button>
+            </el-tooltip>
           </div>
         </div>
 
@@ -1422,11 +1731,13 @@ onMounted(() => {
                   <el-button
                     type="primary"
                     size="small"
-                    :icon="Upload"
                     :loading="uploading"
                     :disabled="!canEditMeeting"
                   >
-                    上传
+                    <span class="btn-ico">
+                      <IconifyIconOffline :icon="UploadIcon" />
+                    </span>
+                    <span>上传</span>
                   </el-button>
                 </el-upload>
               </div>
@@ -1447,17 +1758,25 @@ onMounted(() => {
                   :key="file.url || idx"
                   class="shared-file-card"
                 >
-                  <a
+                  <el-tooltip
                     v-if="file.url"
-                    :href="file.url"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="shared-file-link"
-                    :title="getFileName(file.url)"
+                    :content="`点击下载：${getFileName(file.url)}`"
+                    placement="top"
+                    :show-after="300"
                   >
-                    <el-icon class="shared-link-icon"><Link /></el-icon>
-                    <span>{{ getFileName(file.url) }}</span>
-                  </a>
+                    <a
+                      :href="file.url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="shared-file-link"
+                      @click.prevent="handleDownloadFile(file.url)"
+                    >
+                      <span class="shared-link-icon">
+                        <IconifyIconOffline :icon="DownloadIcon" />
+                      </span>
+                      <span>{{ getFileName(file.url) }}</span>
+                    </a>
+                  </el-tooltip>
                   <span v-else class="shared-file-link is-disabled">
                     未命名文件
                   </span>
@@ -1479,34 +1798,32 @@ onMounted(() => {
                           val => handleToggleFileShared(file, Boolean(val))
                         "
                       />
-                      <el-popconfirm
-                        title="确定删除该文件吗？"
-                        confirm-button-text="删除"
-                        cancel-button-text="取消"
-                        :disabled="!canEditMeeting"
-                        @confirm="handleDeleteFile(file)"
+                      <el-tooltip
+                        content="删除文件"
+                        placement="top"
+                        :show-after="150"
                       >
-                        <template #reference>
+                        <span class="icon-btn-wrap">
                           <el-button
-                            :icon="Delete"
-                            circle
-                            size="small"
+                            link
                             type="danger"
-                            plain
+                            size="small"
                             :loading="deletingFileUrl === file.url"
                             :disabled="!file.url || !canEditMeeting"
-                            title="删除文件"
-                          />
-                        </template>
-                      </el-popconfirm>
+                            @click="confirmDeleteFile(file)"
+                          >
+                            <span class="btn-ico">
+                              <IconifyIconOffline :icon="DeleteIcon" />
+                            </span>
+                          </el-button>
+                        </span>
+                      </el-tooltip>
                     </div>
                   </div>
                 </div>
               </div>
 
-              <div v-else class="section-empty right-empty">
-                暂无上传文件
-              </div>
+              <div v-else class="section-empty right-empty">暂无上传文件</div>
             </div>
 
             <!-- 他人共享文件 -->
@@ -1537,7 +1854,7 @@ onMounted(() => {
                 >
                   <div class="shared-file-head">
                     <div class="shared-uploader">
-                      <el-icon><User /></el-icon>
+                      <IconifyIconOffline :icon="UserIcon" />
                       <span>{{
                         file.displayName || file.userId || "参会人"
                       }}</span>
@@ -1555,17 +1872,25 @@ onMounted(() => {
                     </el-tag>
                   </div>
 
-                  <a
+                  <el-tooltip
                     v-if="file.url"
-                    :href="file.url"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="shared-file-link"
-                    :title="getFileName(file.url)"
+                    :content="`点击下载：${getFileName(file.url)}`"
+                    placement="top"
+                    :show-after="300"
                   >
-                    <el-icon class="shared-link-icon"><Link /></el-icon>
-                    <span>{{ getFileName(file.url) }}</span>
-                  </a>
+                    <a
+                      :href="file.url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="shared-file-link"
+                      @click.prevent="handleDownloadFile(file.url)"
+                    >
+                      <span class="shared-link-icon">
+                        <IconifyIconOffline :icon="DownloadIcon" />
+                      </span>
+                      <span>{{ getFileName(file.url) }}</span>
+                    </a>
+                  </el-tooltip>
                   <span v-else class="shared-file-link is-disabled">
                     未命名文件
                   </span>
@@ -1581,17 +1906,17 @@ onMounted(() => {
       </template>
     </aside>
 
-    <!-- 共享纪要编辑记录抽屉 -->
+    <!-- 共享纪要历史记录抽屉 -->
     <el-drawer
       v-model="docLogsVisible"
-      title="纪要编辑记录"
+      title="纪要历史记录"
       size="420px"
       append-to-body
     >
       <div v-loading="docLogsLoading" class="doc-logs-body">
         <el-empty
           v-if="!docLogsLoading && docLogs.length === 0"
-          description="暂无编辑记录"
+          description="暂无历史记录"
           :image-size="68"
         />
 
@@ -1601,7 +1926,7 @@ onMounted(() => {
             :key="log.id"
             :timestamp="(log.operatedAt || '').replace('T', ' ').slice(0, 19)"
             placement="top"
-            :type="log.action === 'CREATE' ? 'success' : 'primary'"
+            type="primary"
           >
             <div class="doc-log-card">
               <div class="doc-log-head">
@@ -1610,9 +1935,13 @@ onMounted(() => {
                     {{ log.operatorName || log.operatorUserId || "参会人" }}
                   </span>
                   <el-tag
-                    :type="log.action === 'CREATE' ? 'success' : 'primary'"
+                    type="primary"
                     size="small"
                     effect="light"
+                    class="status-tag"
+                    :class="
+                      log.action === 'CREATE' ? 'tone-medium' : 'tone-light'
+                    "
                   >
                     {{ log.action === "CREATE" ? "创建" : "更新" }}
                   </el-tag>
@@ -1650,29 +1979,100 @@ onMounted(() => {
         </el-timeline>
       </div>
     </el-drawer>
+
+    <!-- AI 生成决策：弹窗让用户勾选要添加的内容，默认全选 -->
+    <el-dialog
+      v-model="aiDecisionDialogVisible"
+      title="AI 生成决策与共识"
+      width="640px"
+      :close-on-click-modal="false"
+      append-to-body
+    >
+      <div class="ai-decisions-tip">
+        AI 已从会议纪要中提取以下决策与共识，请勾选需要添加的内容（默认全选）。
+      </div>
+      <div class="ai-decision-list">
+        <el-checkbox-group
+          v-model="aiDecisionSelected"
+          class="ai-decision-checks"
+        >
+          <el-checkbox
+            v-for="(item, index) in aiDecisionCandidates"
+            :key="index"
+            :value="index"
+            class="ai-decision-item"
+          >
+            <span class="ai-decision-index">{{ index + 1 }}</span>
+            <span class="ai-decision-text">{{ item }}</span>
+          </el-checkbox>
+        </el-checkbox-group>
+      </div>
+      <template #footer>
+        <div class="dialog-footer">
+          <el-button @click="aiDecisionDialogVisible = false">取消</el-button>
+          <el-button type="primary" @click="confirmAiDecisions">
+            添加所选（{{ aiDecisionSelected.length }}）
+          </el-button>
+        </div>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <style scoped lang="scss">
+/* 视觉规范对齐任务系统三个模块（任务列表 / 我的 / 添加任务）：
+   主色 #4870fd、标题 #1f2329、次要 #6b7280、弱化 #8a919f、
+   浅底 #f7f9fc、边框 var(--pure-border-color)、卡片 12px 圆角 + 轻投影 */
+
 .meeting-layout {
-  display: flex;
-  gap: 14px;
-  height: calc(100vh - 104px);
-  min-height: 560px;
-  padding: 14px;
-  background: var(--el-fill-color-lighter);
+  --meeting-text: #1f2329;
+  --meeting-text-secondary: #6b7280;
+  --meeting-text-muted: #8a919f;
+  --meeting-surface: #f7f9fc;
+  --meeting-border: var(--pure-border-color);
+  --meeting-card-shadow: 0 2px 12px rgb(0 21 41 / 5%);
+  --meeting-primary-shadow: 0 2px 8px rgb(72 112 253 / 25%);
+
   box-sizing: border-box;
+  display: flex;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+  height: calc(100vh - 132px);
+  min-height: 560px;
+  padding: 0 30px;
+  background: transparent;
+
+  .el-tag {
+    font-weight: 600;
+    border-radius: 6px;
+  }
+
+  .el-tag.is-round {
+    border-radius: 999px;
+  }
+
+  :deep(.el-input__wrapper),
+  :deep(.el-textarea__inner),
+  :deep(.el-select__wrapper) {
+    border-radius: 8px;
+  }
+}
+
+.meeting-sidebar,
+.meeting-detail,
+.meeting-shared-panel {
+  background: #fff;
+  border: none;
+  border-radius: 12px;
+  box-shadow: var(--meeting-card-shadow);
 }
 
 .meeting-sidebar {
   display: flex;
   flex-direction: column;
-  width: 316px;
   flex-shrink: 0;
-  background: var(--el-bg-color);
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 12px;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  width: 316px;
   overflow: hidden;
   transition: width 0.22s ease;
 
@@ -1683,15 +2083,15 @@ onMounted(() => {
 
 .header-actions {
   display: flex;
-  align-items: center;
   gap: 6px;
+  align-items: center;
 }
 
 .collapsed-rail {
   display: flex;
   flex-direction: column;
-  align-items: center;
   gap: 12px;
+  align-items: center;
   height: 100%;
   padding: 14px 4px;
   cursor: pointer;
@@ -1699,136 +2099,183 @@ onMounted(() => {
   transition: background-color 0.15s ease;
 
   &:hover {
-    background: var(--el-fill-color-light);
+    background: var(--meeting-surface);
   }
 }
 
 .rail-label {
-  writing-mode: vertical-rl;
   font-size: 13px;
   font-weight: 600;
+  color: var(--meeting-text-secondary);
   letter-spacing: 2px;
-  color: var(--el-text-color-regular);
+  writing-mode: vertical-rl;
 }
 
 .sidebar-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 16px 10px;
+  padding: 16px 18px 12px;
 }
 
 .sidebar-title-wrap {
   display: flex;
-  align-items: center;
   gap: 8px;
+  align-items: center;
 }
 
 .sidebar-title {
   margin: 0;
   font-size: 16px;
-  font-weight: 600;
-  color: var(--el-text-color-primary);
+  font-weight: 700;
+  color: var(--meeting-text);
 }
 
 .sidebar-count {
   padding: 1px 8px;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--el-color-primary);
   background: var(--el-color-primary-light-9);
   border-radius: 999px;
 }
 
 .sidebar-filter {
-  padding: 0 16px 12px;
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  padding: 0 18px 12px;
+  border-bottom: 1px solid var(--meeting-border);
 }
 
-.role-tabs {
+/* 分段切换：与「我的」页 seg-tabs 保持一致 */
+.seg-tabs {
   display: flex;
-  width: 100%;
+  gap: 6px;
+}
 
-  :deep(.el-radio-button) {
-    flex: 1;
+.seg-tab {
+  box-sizing: border-box;
+  flex: 1;
+  height: 34px;
+  padding: 0 8px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--meeting-text-secondary);
+  cursor: pointer;
+  background: var(--meeting-surface);
+  border: 1px solid var(--meeting-border);
+  border-radius: 8px;
+  transition:
+    color 0.2s ease,
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+
+  &:hover {
+    color: var(--el-color-primary);
+    background: var(--el-color-primary-light-9);
+    border-color: var(--el-color-primary-light-5);
   }
 
-  :deep(.el-radio-button__inner) {
-    width: 100%;
+  &.active {
+    color: #fff;
+    background: var(--el-color-primary);
+    border-color: var(--el-color-primary);
+    box-shadow: var(--meeting-primary-shadow);
   }
 }
 
 .sidebar-list {
-  flex: 1;
-  overflow-y: auto;
-  padding: 10px;
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 8px;
+  padding: 12px;
+  overflow-y: auto;
 }
 
 .meeting-item {
   padding: 12px 14px;
-  border: 1px solid var(--el-border-color-lighter);
+  cursor: pointer;
+  background: #fff;
+  border: 1px solid var(--meeting-border);
   border-left: 3px solid transparent;
   border-radius: 8px;
-  cursor: pointer;
-  transition: all 0.18s ease;
-  background: var(--el-bg-color);
+  transition:
+    border-color 0.18s ease,
+    background-color 0.18s ease;
 
   &:hover {
-    border-color: var(--el-border-color);
-    background: var(--el-fill-color-light);
+    background: var(--meeting-surface);
+    border-color: var(--el-color-primary-light-5);
   }
 
   &.is-active {
-    border-color: var(--el-color-primary-light-7);
-    border-left-color: var(--el-color-primary);
     background: var(--el-color-primary-light-9);
+    border-color: var(--el-color-primary-light-5);
+    border-left-color: var(--el-color-primary);
+
+    .meeting-item-title {
+      color: var(--el-color-primary);
+    }
   }
 }
 
 .meeting-item-top {
   display: flex;
+  gap: 8px;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
   margin-bottom: 8px;
 }
 
 .meeting-item-title {
+  overflow: hidden;
   font-size: 14px;
   font-weight: 600;
   line-height: 1.4;
-  color: var(--el-text-color-primary);
-  overflow: hidden;
+  color: var(--meeting-text);
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition: color 0.18s ease;
 }
 
 .meeting-item-meta {
   display: flex;
-  align-items: center;
   gap: 6px;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
+  align-items: center;
   margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--meeting-text-secondary);
+
+  svg {
+    flex-shrink: 0;
+    width: 13px;
+    height: 13px;
+    color: var(--meeting-text-muted);
+  }
 }
 
 .meeting-item-bottom {
   display: flex;
+  gap: 8px;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
 }
 
 .meeting-item-location {
   display: flex;
-  align-items: center;
   gap: 6px;
+  align-items: center;
   min-width: 0;
   font-size: 12px;
-  color: var(--el-text-color-secondary);
+  color: var(--meeting-text-secondary);
+
+  svg {
+    flex-shrink: 0;
+    width: 13px;
+    height: 13px;
+    color: var(--meeting-text-muted);
+  }
 
   span {
     overflow: hidden;
@@ -1839,74 +2286,142 @@ onMounted(() => {
 
 .sidebar-pagination {
   display: flex;
-  justify-content: center;
+  justify-content: flex-end;
   padding: 10px 12px;
-  border-top: 1px solid var(--el-border-color-lighter);
+  border-top: 1px solid var(--meeting-border);
+
+  :deep(.btn-prev),
+  :deep(.btn-next),
+  :deep(.el-pager li) {
+    min-width: 28px;
+    height: 28px;
+    margin: 0 3px;
+    line-height: 28px;
+    background: var(--meeting-surface);
+    border-radius: 8px;
+  }
+
+  :deep(.el-pager li) {
+    font-weight: 600;
+    color: #4b5563;
+    transition:
+      color 0.2s ease,
+      background-color 0.2s ease;
+
+    &:hover {
+      color: var(--el-color-primary);
+      background: var(--el-color-primary-light-9);
+    }
+
+    &.is-active {
+      color: #fff;
+      background: var(--el-color-primary);
+      box-shadow: 0 2px 8px rgb(72 112 253 / 22%);
+    }
+  }
+
+  :deep(.btn-prev),
+  :deep(.btn-next) {
+    transition:
+      color 0.2s ease,
+      background-color 0.2s ease;
+
+    &:hover {
+      color: var(--el-color-primary);
+      background: var(--el-color-primary-light-9);
+    }
+  }
 }
 
 .meeting-detail {
+  display: flex;
   flex: 1;
+  flex-direction: column;
   min-width: 0;
-  background: var(--el-bg-color);
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 12px;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
-  padding: 20px 24px;
+  overflow: hidden;
+}
+
+.detail-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 18px 22px 22px;
   overflow-y: auto;
 }
 
+.detail-save-bar {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  padding: 12px 22px;
+  background: #fff;
+  border-top: 1px solid var(--meeting-border);
+  border-radius: 0 0 12px 12px;
+
+  .el-button {
+    min-width: 136px;
+  }
+}
+
 .detail-header {
-  padding-bottom: 18px;
-  margin-bottom: 20px;
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  padding-bottom: 16px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--meeting-border);
 }
 
 .detail-header-main {
   display: flex;
   flex-wrap: wrap;
+  gap: 12px;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
 }
 
 .detail-title {
   margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--el-text-color-primary);
+  font-size: 18px;
+  font-weight: 800;
   line-height: 1.4;
+  color: var(--meeting-text);
 }
 
 .detail-badges {
   display: flex;
-  align-items: center;
   gap: 8px;
-}
-
-.detail-section {
-  margin-bottom: 24px;
+  align-items: center;
 }
 
 .section-header {
   display: flex;
   flex-wrap: wrap;
+  gap: 10px;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
   margin-bottom: 12px;
 }
 
 .section-title-group {
   display: flex;
-  align-items: baseline;
   gap: 10px;
+  align-items: center;
 }
 
 .section-title {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
   margin: 0 0 12px;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--el-text-color-primary);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--meeting-text);
+
+  &::before {
+    flex-shrink: 0;
+    width: 4px;
+    height: 14px;
+    content: "";
+    background: var(--el-color-primary);
+    border-radius: 2px;
+  }
 }
 
 .section-header .section-title {
@@ -1915,14 +2430,14 @@ onMounted(() => {
 
 .section-count {
   font-size: 12px;
-  color: var(--el-text-color-secondary);
+  color: var(--meeting-text-secondary);
 }
 
 .autosave-status {
   font-size: 12px;
 
   &.is-pending {
-    color: var(--el-color-warning);
+    color: var(--meeting-text-muted);
   }
 
   &.is-saving {
@@ -1930,7 +2445,7 @@ onMounted(() => {
   }
 
   &.is-saved {
-    color: var(--el-color-success);
+    color: var(--el-color-primary-light-3);
   }
 
   &.is-error {
@@ -1938,34 +2453,19 @@ onMounted(() => {
   }
 }
 
-.upload-actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.desc-inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.desc-icon {
-  color: var(--el-text-color-secondary);
-}
-
 .duration-pill {
   padding: 1px 8px;
   font-size: 12px;
-  color: var(--el-text-color-secondary);
-  background: var(--el-fill-color);
+  color: var(--meeting-text-secondary);
+  background: #fff;
+  border: 1px solid var(--meeting-border);
   border-radius: 999px;
 }
 
 .mono-text {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 13px;
-  color: var(--el-text-color-regular);
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--meeting-text-secondary);
   word-break: break-all;
 }
 
@@ -1978,8 +2478,8 @@ onMounted(() => {
 }
 
 .info-card-section {
-  margin-bottom: 0;
   min-width: 0;
+  margin-bottom: 0;
 }
 
 .attendee-grid {
@@ -1987,47 +2487,41 @@ onMounted(() => {
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 10px;
   max-height: 210px;
-  overflow-y: auto;
   padding-right: 2px;
-}
-
-@media (max-width: 1100px) {
-  .info-attendee-grid {
-    grid-template-columns: 1fr;
-  }
+  overflow-y: auto;
 }
 
 .attendee-chip {
   display: flex;
-  align-items: center;
   gap: 10px;
+  align-items: center;
   padding: 9px 12px;
-  border: 1px solid var(--el-border-color-lighter);
+  background: #fff;
+  border: 1px solid var(--meeting-border);
   border-radius: 8px;
-  background: var(--el-fill-color-blank);
 
   &.is-host {
-    border-color: var(--el-color-primary-light-7);
     background: var(--el-color-primary-light-9);
+    border-color: var(--el-color-primary-light-7);
   }
 }
 
 .attendee-avatar {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
   width: 30px;
   height: 30px;
+  overflow: hidden;
   font-size: 13px;
   font-weight: 600;
-  color: var(--el-text-color-regular);
-  background: var(--el-fill-color);
+  color: #fff;
+  background: var(--el-color-primary);
   border-radius: 999px;
-  flex-shrink: 0;
 
   &.is-host {
-    color: #fff;
-    background: var(--el-color-primary);
+    background: var(--el-color-primary-dark-2);
   }
 }
 
@@ -2040,22 +2534,22 @@ onMounted(() => {
 
 .attendee-name-row {
   display: flex;
-  align-items: center;
   gap: 6px;
+  align-items: center;
 }
 
 .attendee-name {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--el-text-color-primary);
   overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--meeting-text);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .attendee-status {
-  font-size: 11px;
-  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  color: var(--meeting-text-secondary);
 }
 
 .file-list {
@@ -2064,68 +2558,20 @@ onMounted(() => {
   gap: 10px;
 }
 
-.file-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 8px;
-  background: var(--el-fill-color-blank);
-}
-
-.file-item-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
 .file-item-actions {
   display: flex;
-  align-items: center;
+  flex-shrink: 0;
   gap: 10px;
-  flex-shrink: 0;
-}
-
-.file-icon {
-  color: var(--el-color-primary);
-  font-size: 16px;
-  flex-shrink: 0;
-}
-
-.file-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.file-name {
-  font-size: 14px;
-  color: var(--el-color-primary);
-  text-decoration: none;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-
-  &:hover {
-    text-decoration: underline;
-  }
-}
-
-.file-time {
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
+  align-items: center;
 }
 
 .section-empty {
   padding: 20px;
-  text-align: center;
   font-size: 13px;
-  color: var(--el-text-color-secondary);
-  background: var(--el-fill-color-lighter);
+  color: var(--meeting-text-muted);
+  text-align: center;
+  background: #fff;
+  border: 1px dashed var(--meeting-border);
   border-radius: 8px;
 }
 
@@ -2139,13 +2585,53 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
+
+  /* 最大化：铺满整个视口，Esc 或点「还原」退出 */
+  &.is-maximized {
+    position: fixed;
+    inset: 0;
+    z-index: 3000;
+    gap: 10px;
+    padding: 16px 24px 20px;
+    overscroll-behavior: contain;
+    background: #fff;
+
+    .editor-label-row {
+      flex-shrink: 0;
+    }
+
+    .editor-label {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--meeting-text);
+    }
+
+    .rich-editor-wrap {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      min-height: 0;
+      border-radius: 10px;
+    }
+
+    .rich-editor-toolbar {
+      flex-shrink: 0;
+    }
+
+    .rich-editor-body {
+      flex: 1;
+      height: auto !important;
+      min-height: 0;
+    }
+  }
 }
 
 .rich-editor-wrap {
-  border: 1px solid var(--el-border-color-light);
-  border-radius: 8px;
   overflow: hidden;
-  background: var(--el-bg-color);
+  background: #fff;
+  border: 1px solid var(--meeting-border);
+  border-radius: 8px;
 
   &.is-disabled {
     opacity: 0.78;
@@ -2153,30 +2639,40 @@ onMounted(() => {
 }
 
 .rich-editor-toolbar {
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  border-bottom: 1px solid var(--meeting-border);
+
+  :deep(.w-e-bar) {
+    background: var(--meeting-surface);
+  }
 }
 
 .rich-editor-body {
   height: 240px !important;
   overflow-y: auto;
+
+  :deep(.w-e-text-container) {
+    font-size: 14px;
+    color: var(--meeting-text);
+  }
 }
 
 .editor-label-row {
   display: flex;
+  gap: 10px;
   align-items: center;
   justify-content: space-between;
 }
 
 .decision-actions {
   display: flex;
-  align-items: center;
   gap: 8px;
+  align-items: center;
 }
 
 .editor-label {
   font-size: 13px;
-  font-weight: 500;
-  color: var(--el-text-color-regular);
+  font-weight: 600;
+  color: var(--meeting-text);
 }
 
 .decision-list {
@@ -2187,12 +2683,24 @@ onMounted(() => {
 
 .decision-row {
   display: flex;
-  align-items: flex-start;
   gap: 10px;
+  align-items: flex-start;
+  border-radius: 8px;
+  transition:
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
+
+  &.is-delete-hover {
+    background: var(--el-color-primary-light-9);
+    box-shadow:
+      0 0 0 6px var(--el-color-primary-light-9),
+      0 0 0 7px var(--el-color-primary-light-7);
+  }
 }
 
 .decision-index {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
   width: 24px;
@@ -2203,7 +2711,6 @@ onMounted(() => {
   color: var(--el-color-primary);
   background: var(--el-color-primary-light-9);
   border-radius: 999px;
-  flex-shrink: 0;
 }
 
 .decision-input {
@@ -2214,60 +2721,169 @@ onMounted(() => {
   padding: 14px;
 }
 
+/* AI 生成决策勾选弹窗 */
+.ai-decisions-tip {
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  border: 1px solid var(--el-color-primary-light-7);
+  border-radius: 8px;
+}
+
+.ai-decision-list {
+  max-height: 360px;
+  padding: 2px;
+  overflow-y: auto;
+}
+
+.ai-decision-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.ai-decision-item {
+  display: flex;
+  align-items: flex-start;
+  width: 100%;
+  height: auto;
+  padding: 10px 12px;
+  margin-right: 0;
+  white-space: normal;
+  background: #f7f9fc;
+  border: 1px solid var(--pure-border-color);
+  border-radius: 8px;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+
+  &:hover {
+    border-color: var(--el-color-primary-light-5);
+  }
+
+  &.is-checked {
+    background: var(--el-color-primary-light-9);
+    border-color: var(--el-color-primary-light-5);
+  }
+
+  :deep(.el-checkbox__input) {
+    margin-top: 2px;
+  }
+
+  :deep(.el-checkbox__label) {
+    display: inline-flex;
+    gap: 8px;
+    align-items: flex-start;
+    padding-left: 8px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: #1f2329;
+    white-space: normal;
+  }
+}
+
+.ai-decision-index {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--el-color-primary);
+  background: #fff;
+  border: 1px solid var(--el-color-primary-light-7);
+  border-radius: 999px;
+}
+
+.ai-decision-text {
+  flex: 1;
+  word-break: break-word;
+}
+
+.dialog-footer {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+.dialog-footer .el-button + .el-button {
+  margin-left: 0;
+}
+
 .doc-card {
   display: flex;
-  align-items: center;
   gap: 8px;
+  align-items: center;
   padding: 8px 12px;
-  background: var(--el-fill-color-lighter);
-  border: 1px dashed var(--el-border-color-lighter);
-  border-radius: 8px;
   font-size: 12px;
-  color: var(--el-text-color-secondary);
+  color: var(--meeting-text-secondary);
+  background: #fff;
+  border: 1px dashed var(--meeting-border);
+  border-radius: 8px;
 }
 
 .detail-card {
-  padding: 16px 20px;
+  padding: 16px 18px;
   margin-bottom: 16px;
-  background: var(--el-bg-color);
-  border: 1px solid var(--el-border-color-lighter);
+  background: var(--meeting-surface);
+  border: 1px solid var(--meeting-border);
   border-radius: 10px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
 }
 
-.edit-window-alert {
+.edit-window-tip {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 12px;
   margin-bottom: 16px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  border: 1px solid var(--el-color-primary-light-7);
   border-radius: 8px;
+
+  svg {
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+  }
 }
 
 .info-rows {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin-top: 10px;
+  gap: 0;
+  margin-top: 2px;
 }
 
 .info-row {
   display: flex;
+  gap: 12px;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--el-border-color-extra-light);
+  padding: 10px 0;
+  border-bottom: 1px solid var(--meeting-border);
 
   &:last-child {
-    border-bottom: none;
     padding-bottom: 0;
+    border-bottom: none;
   }
 }
 
 .info-row-label {
   display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
   flex-shrink: 0;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  color: var(--meeting-text-secondary);
 }
 
 .info-icon-pill {
@@ -2276,35 +2892,48 @@ onMounted(() => {
   justify-content: center;
   width: 24px;
   height: 24px;
-  border-radius: 6px;
+  font-size: 13px;
   color: var(--el-color-primary);
   background: var(--el-color-primary-light-9);
-  font-size: 13px;
+  border-radius: 6px;
+
+  svg {
+    width: 14px;
+    height: 14px;
+  }
 }
 
 .info-row-value {
   display: inline-flex;
   flex-wrap: wrap;
+  gap: 8px;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
   font-size: 13px;
-  font-weight: 500;
-  color: var(--el-text-color-primary);
+  font-weight: 600;
+  color: var(--meeting-text);
   text-align: right;
 }
 
 .doc-icon {
-  color: var(--el-text-color-secondary);
+  display: inline-flex;
+  align-items: center;
+  color: var(--meeting-text-muted);
+
+  svg {
+    width: 14px;
+    height: 14px;
+  }
 }
 
 .doc-label {
-  color: var(--el-text-color-secondary);
   flex-shrink: 0;
+  color: var(--meeting-text-secondary);
 }
 
 .detail-empty {
   display: flex;
+  flex: 1;
   align-items: center;
   justify-content: center;
   height: 100%;
@@ -2313,12 +2942,8 @@ onMounted(() => {
 .meeting-shared-panel {
   display: flex;
   flex-direction: column;
-  width: 340px;
   flex-shrink: 0;
-  background: var(--el-bg-color);
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 12px;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  width: 340px;
   overflow: hidden;
   transition: width 0.22s ease;
 
@@ -2328,42 +2953,54 @@ onMounted(() => {
 }
 
 .right-files-scroll {
-  flex: 1;
-  overflow-y: auto;
-  padding: 12px;
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 16px;
+  padding: 14px 16px;
+  overflow-y: auto;
 }
 
 .right-section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .right-section-header {
   display: flex;
+  gap: 8px;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
 }
 
 .right-section-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--el-text-color-primary);
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--meeting-text);
+
+  &::before {
+    flex-shrink: 0;
+    width: 4px;
+    height: 14px;
+    content: "";
+    background: var(--el-color-primary);
+    border-radius: 2px;
+  }
 }
 
 .right-upload-option {
-  margin-top: -2px;
+  margin-top: -4px;
 }
 
 .right-file-meta {
   display: flex;
+  gap: 8px;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
 }
 
 .right-empty {
@@ -2383,60 +3020,60 @@ onMounted(() => {
 
 .doc-log-card {
   padding: 10px 12px;
-  border: 1px solid var(--el-border-color-lighter);
+  background: #f7f9fc;
+  border: 1px solid var(--pure-border-color);
   border-radius: 8px;
-  background: var(--el-fill-color-blank);
 }
 
 .doc-log-head {
   display: flex;
+  gap: 8px;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
 }
 
 .doc-log-operator {
   display: flex;
-  align-items: center;
   gap: 6px;
+  align-items: center;
 }
 
 .doc-log-name {
   font-size: 13px;
   font-weight: 600;
-  color: var(--el-text-color-primary);
+  color: #1f2329;
 }
 
 .doc-log-brief {
   margin-top: 6px;
   font-size: 12px;
-  color: var(--el-text-color-secondary);
+  color: #6b7280;
 }
 
 .doc-log-snapshot {
-  margin-top: 10px;
   padding-top: 10px;
-  border-top: 1px dashed var(--el-border-color-lighter);
+  margin-top: 10px;
   font-size: 12px;
-  color: var(--el-text-color-regular);
   line-height: 1.5;
+  color: #4b5563;
+  border-top: 1px dashed var(--pure-border-color);
 }
 
 .snapshot-label {
-  font-weight: 600;
-  color: var(--el-text-color-secondary);
   margin-bottom: 4px;
+  font-weight: 600;
+  color: #6b7280;
 }
 
 .snapshot-text {
   margin-bottom: 8px;
-  white-space: pre-wrap;
   word-break: break-word;
+  white-space: pre-wrap;
 }
 
 .snapshot-list {
-  margin: 0;
   padding-left: 18px;
+  margin: 0;
 
   li {
     margin-bottom: 2px;
@@ -2447,30 +3084,21 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--meeting-border);
 }
 
 .shared-title-wrap {
   display: flex;
-  align-items: center;
   gap: 8px;
+  align-items: center;
 }
 
 .shared-title {
   margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--el-text-color-primary);
-}
-
-.shared-list {
-  flex: 1;
-  overflow-y: auto;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--meeting-text);
 }
 
 .shared-tip {
@@ -2478,44 +3106,43 @@ onMounted(() => {
   line-height: 1.6;
 }
 
-.shared-tip-sub {
-  margin-top: 6px;
-  font-size: 11px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  color: var(--el-text-color-placeholder);
-  word-break: break-all;
-}
-
 .shared-file-card {
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 12px;
-  border: 1px solid var(--el-border-color-lighter);
+  background: #fff;
+  border: 1px solid var(--meeting-border);
   border-radius: 8px;
-  background: var(--el-fill-color-blank);
   transition: border-color 0.15s ease;
 
   &:hover {
-    border-color: var(--el-border-color);
+    border-color: var(--el-color-primary-light-5);
   }
 }
 
 .shared-file-head {
   display: flex;
+  gap: 8px;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
 }
 
 .shared-uploader {
   display: flex;
-  align-items: center;
   gap: 5px;
+  align-items: center;
   min-width: 0;
   font-size: 12px;
   font-weight: 500;
-  color: var(--el-text-color-regular);
+  color: var(--meeting-text-secondary);
+
+  svg {
+    flex-shrink: 0;
+    width: 13px;
+    height: 13px;
+    color: var(--meeting-text-muted);
+  }
 
   span {
     overflow: hidden;
@@ -2526,8 +3153,8 @@ onMounted(() => {
 
 .shared-file-link {
   display: flex;
-  align-items: flex-start;
   gap: 6px;
+  align-items: flex-start;
   font-size: 13px;
   line-height: 1.4;
   color: var(--el-color-primary);
@@ -2539,19 +3166,25 @@ onMounted(() => {
   }
 
   &.is-disabled {
-    color: var(--el-text-color-secondary);
+    color: var(--meeting-text-secondary);
     pointer-events: none;
   }
 }
 
 .shared-link-icon {
-  margin-top: 2px;
+  display: inline-flex;
   flex-shrink: 0;
+  margin-top: 2px;
+
+  svg {
+    width: 15px;
+    height: 15px;
+  }
 }
 
 .shared-file-time {
-  font-size: 11px;
-  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  color: var(--meeting-text-muted);
 }
 
 .shrink-0 {
@@ -2563,23 +3196,78 @@ onMounted(() => {
 }
 
 .meeting-item.is-ongoing:not(.is-active) {
-  border-left-color: var(--el-color-success);
+  border-left-color: var(--el-color-primary);
 }
 
 .status-badge {
   :deep(.el-tag__content) {
     display: inline-flex;
-    align-items: center;
     gap: 5px;
+    align-items: center;
   }
+}
+
+/* 状态标签：只用主色蓝的深浅区分（进行中实心 → 审批中中蓝 → 未开始浅蓝 → 已结束灰） */
+.status-tag {
+  font-weight: 600;
+  border-radius: 6px;
+
+  &.tone-solid {
+    --el-tag-bg-color: var(--el-color-primary);
+    --el-tag-border-color: var(--el-color-primary);
+    --el-tag-text-color: #fff;
+  }
+
+  &.tone-medium {
+    --el-tag-bg-color: var(--el-color-primary-light-7);
+    --el-tag-border-color: var(--el-color-primary-light-5);
+    --el-tag-text-color: var(--el-color-primary-dark-2);
+  }
+
+  &.tone-light {
+    --el-tag-bg-color: var(--el-color-primary-light-9);
+    --el-tag-border-color: var(--el-color-primary-light-7);
+    --el-tag-text-color: var(--el-color-primary);
+  }
+
+  &.tone-muted {
+    --el-tag-bg-color: #f5f7ff;
+    --el-tag-border-color: #e6ebff;
+    --el-tag-text-color: #a4b8fe;
+  }
+}
+
+.btn-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  svg {
+    width: 15px;
+    height: 15px;
+  }
+}
+
+.icon-btn-wrap {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* 图标 + 文字时留间距；纯图标按钮（图标是最后一个子元素）不留 */
+.btn-ico:not(:last-child) {
+  margin-right: 6px;
+}
+
+.el-button.is-loading .btn-ico {
+  display: none;
 }
 
 .status-dot {
   display: inline-block;
   width: 6px;
   height: 6px;
+  background: currentcolor;
   border-radius: 999px;
-  background: currentColor;
 
   &.dot-ongoing {
     animation: meeting-pulse 1.6s ease-in-out infinite;
@@ -2592,13 +3280,20 @@ onMounted(() => {
     opacity: 1;
     transform: scale(1);
   }
+
   50% {
     opacity: 0.45;
     transform: scale(0.85);
   }
 }
 
-@media (max-width: 1200px) {
+@media (width <= 1100px) {
+  .info-attendee-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (width <= 1200px) {
   .meeting-layout {
     flex-wrap: wrap;
     height: auto;
@@ -2610,7 +3305,7 @@ onMounted(() => {
   }
 }
 
-@media (max-width: 900px) {
+@media (width <= 900px) {
   .meeting-layout {
     flex-direction: column;
     height: auto;
