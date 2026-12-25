@@ -35,15 +35,6 @@ export const isCurrentUserIn = (ids: string[]) => {
   return currentIds.some(id => ids.includes(id));
 };
 
-/** 「我的会议」可见白名单：沈皓钰、杨世豪 */
-export const MEETING_ALLOWED_IDS = [
-  "1926449443739600965", // 沈皓钰
-  "1926449443739601629" // 杨世豪
-];
-
-/** 当前登录用户是否可查看「我的会议」 */
-export const canViewMeeting = () => isCurrentUserIn(MEETING_ALLOWED_IDS);
-
 // 判断当前用户是否是超级用户
 export const isSuperAdmin = async () => {
   // 未登录（还没有 token）时直接返回 false，不请求 adminUser 枚举。

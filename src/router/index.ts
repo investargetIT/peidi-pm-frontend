@@ -4,7 +4,6 @@ import { getConfig } from "@/config";
 import NProgress from "@/utils/progress";
 import { buildHierarchyTree } from "@/utils/tree";
 import { repairTaskUserId } from "@/utils/taskUser";
-import { MEETING_ALLOWED_IDS, canViewMeeting } from "@/utils/permission";
 import remainingRouter from "./modules/remaining";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
 import { usePermissionStoreHook } from "@/store/modules/permission";
@@ -121,9 +120,7 @@ const routes = [
     meta: {
       icon: "ri:calendar-event-line",
       title: "",
-      rank: 4,
-      // 仅白名单用户（沈皓钰、杨世豪）可在侧边栏看到「我的会议」
-      whitelist: MEETING_ALLOWED_IDS
+      rank: 4
     },
     children: [
       {
@@ -360,12 +357,6 @@ router.beforeEach((to: ToRouteType, _from, next) => {
     whiteList.includes(to.fullPath) ? next(_from.fullPath) : next();
   }
   if (Cookies.get(multipleTabsKey) && userInfo) {
-    // 「我的会议」仅白名单用户（沈皓钰、杨世豪）可访问，直接输 URL 也拦截
-    if (to.path.startsWith("/meeting") && !canViewMeeting()) {
-      NProgress.done();
-      next({ path: "/error/403" });
-      return;
-    }
     if (to.meta?.roles && !isOneOfArray(to.meta?.roles, userInfo?.roles)) {
       next({ path: "/error/403" });
     }
