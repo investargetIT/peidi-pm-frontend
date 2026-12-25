@@ -525,9 +525,13 @@ export const generateMeetingDecisions = (data: {
   meetingRoomBookId: number;
   summary: string;
 }) => {
-  return http.request("post", baseUrlApi("/meeting-room/doc/generate-decisions"), {
-    data
-  });
+  return http.request(
+    "post",
+    baseUrlApi("/meeting-room/doc/generate-decisions"),
+    {
+      data
+    }
+  );
 };
 
 export interface SharedMeetingFileItem extends MeetingRoomFileItem {
@@ -550,6 +554,8 @@ export interface MeetingAttendeeItem {
   userId?: string;
   unionId?: string;
   displayName?: string;
+  avatar?: string;
+  avatarUrl?: string;
   role?: MeetingRole | string;
   roleLabel?: string;
   isOrganizer?: boolean;

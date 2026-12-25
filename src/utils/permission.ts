@@ -21,13 +21,28 @@ const readJSON = (key: string) => {
 };
 
 /** 当前用户可能落盘的多个 id（ddUserInfo.userid 是钉钉 userid；user-check-info 兜底） */
-const getCurrentUserIds = () => {
+export const getCurrentUserIds = () => {
   const ddUserInfo: any = readJSON("ddUserInfo");
   const checkInfo: any = readJSON("user-check-info");
   return [ddUserInfo?.userid, checkInfo?.dingId, checkInfo?.userid, checkInfo?.id]
     .filter(Boolean)
     .map(id => String(id));
 };
+
+/** 当前登录用户是否命中指定 id 白名单 */
+export const isCurrentUserIn = (ids: string[]) => {
+  const currentIds = getCurrentUserIds();
+  return currentIds.some(id => ids.includes(id));
+};
+
+/** 「我的会议」可见白名单：沈皓钰、杨世豪 */
+export const MEETING_ALLOWED_IDS = [
+  "1926449443739600965", // 沈皓钰
+  "1926449443739601629" // 杨世豪
+];
+
+/** 当前登录用户是否可查看「我的会议」 */
+export const canViewMeeting = () => isCurrentUserIn(MEETING_ALLOWED_IDS);
 
 // 判断当前用户是否是超级用户
 export const isSuperAdmin = async () => {
