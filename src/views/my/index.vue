@@ -378,7 +378,7 @@ const DEFAULT_MY_COLUMNS = tab => [
   { key: "title", label: "任务主题", show: true, fixed: "" },
   { key: "creator", label: "创建人", show: true, fixed: "" },
   { key: "description", label: "任务描述", show: true, fixed: "" },
-  { key: "contacters", label: "对接人", show: true, fixed: "" },
+  { key: "contacters", label: "对接人（原需求发起人）", show: true, fixed: "" },
   { key: "workers", label: "承接人", show: true, fixed: "" },
   { key: "predictDuration", label: "预计工时（小时）", show: true, fixed: "" },
   { key: "expectEndDate", label: "期望完成时间", show: true, fixed: "" },
@@ -882,7 +882,7 @@ const allLength = ref(0);
             </el-form-item>
           </el-col>
           <el-col :xs="12" :sm="8" :md="6">
-            <el-form-item label="对接人">
+            <el-form-item label="对接人（原需求发起人）">
               <div class="filter-person">
                 <el-tag v-for="tag in form.requester" :key="tag.emplId || tag.name || tag.userId" :disable-transitions="false">
                   {{ tag.name || tag.userName }}
@@ -967,7 +967,7 @@ const allLength = ref(0);
               <span>{{ scope.row.creator?.userName || "-" }}</span>
             </template>
           </el-table-column>
-          <el-table-column v-if="col.key === 'contacters'" :fixed="col.fixed || undefined" prop="contacters" label="对接人" min-width="150">
+          <el-table-column v-if="col.key === 'contacters'" :fixed="col.fixed || undefined" prop="contacters" label="对接人（原需求发起人）" min-width="180">
             <template #default="scope">
               <el-tooltip v-if="scope.row.contacters?.length" :content="getAllName(scope.row.contacters)" placement="top">
                 <span class="cell-ellipsis">{{ getAllName(scope.row.contacters) }}</span>

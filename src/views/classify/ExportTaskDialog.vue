@@ -131,7 +131,7 @@ const exportColumns = [
   { prop: "priorityName", label: "优先级", width: 12 },
   {
     prop: "contacters",
-    label: "对接人",
+    label: "对接人（原需求发起人）",
     width: 20,
     format: (v: any) => joinNames(v)
   },

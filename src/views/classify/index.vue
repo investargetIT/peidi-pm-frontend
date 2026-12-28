@@ -670,7 +670,7 @@ const DEFAULT_TASK_COLUMNS = [
   { key: "priority", label: "优先级", show: true, fixed: "" },
   { key: "title", label: "任务主题", show: true, fixed: "" },
   { key: "creator", label: "创建人", show: true, fixed: "" },
-  { key: "contacters", label: "对接人", show: true, fixed: "" },
+  { key: "contacters", label: "对接人（原需求发起人）", show: true, fixed: "" },
   { key: "workers", label: "承接人", show: true, fixed: "" },
   { key: "predictDuration", label: "预计工时", show: true, fixed: "" },
   { key: "expectEndDate", label: "期望完成时间", show: true, fixed: "" },
@@ -906,7 +906,7 @@ openTaskFromLink();
             </el-form-item>
           </el-col>
           <el-col :xs="24" :sm="12" :md="6">
-            <el-form-item label="对接人">
+            <el-form-item label="对接人（原需求发起人）">
               <div class="filter-person">
                 <el-tag v-for="tag in form.requester" :key="tag.emplId || tag.name || tag.userId" :disable-transitions="false">
                   {{ tag.name || tag.userName }}
@@ -1003,7 +1003,7 @@ openTaskFromLink();
               <span>{{ scope.row.creator?.userName || "-" }}</span>
             </template>
           </el-table-column>
-          <el-table-column v-if="col.key === 'contacters'" :fixed="col.fixed || undefined" prop="contacters" label="对接人" min-width="150">
+          <el-table-column v-if="col.key === 'contacters'" :fixed="col.fixed || undefined" prop="contacters" label="对接人（原需求发起人）" min-width="180">
             <template #header="{ column }">
               <el-tooltip :content="column.label" placement="top" :show-after="150">
                 <span class="th-title">{{ column.label }}</span>

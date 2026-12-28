@@ -578,7 +578,7 @@ const beforeUpload = () => {
           </el-form-item>
         </el-col>
       </el-row>
-      <el-form-item label="对接人" prop="contacters">
+      <el-form-item label="对接人（原需求发起人）" prop="contacters">
         <!-- <el-input v-model="newTaskData.contacters" autocomplete="off" /> -->
         <el-button @click="choosePerson('contacters')">选择对接人</el-button>
         <div class="helpers">

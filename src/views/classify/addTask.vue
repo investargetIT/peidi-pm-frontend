@@ -1213,7 +1213,7 @@ watch(
           <span>创建人不可修改</span>
         </div>
       </el-form-item>
-      <el-form-item label="对接人" prop="contacters">
+      <el-form-item label="对接人（原需求发起人）" prop="contacters">
         <div class="person-field" :class="{ 'is-empty': !newTaskData.contacters.length }">
           <span v-for="(item, index) in newTaskData.contacters" :key="item.emplId || item.name" class="person-chip">
             <el-avatar :size="22" :src="personAvatar(item)">{{ (item.name || '').slice(-2) }}</el-avatar>

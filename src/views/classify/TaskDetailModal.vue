@@ -28,7 +28,7 @@
       <el-form :model="taskForm">
         <el-row :gutter="20">
           <el-col :span="12">
-            <el-form-item label="对接人">
+            <el-form-item label="对接人（原需求发起人）">
               <span>{{taskData.contacters.map(item => item.userName).join('、')}}</span>
             </el-form-item></el-col>
 

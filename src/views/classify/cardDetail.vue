@@ -20,7 +20,7 @@
         <el-descriptions-item label="任务主题">
           {{ detail.workTypeName || "-" }}
         </el-descriptions-item>
-        <el-descriptions-item label="对接人">
+        <el-descriptions-item label="对接人（原需求发起人）">
           {{ detail.contacters?.length ? detail.contacters.map(i => i.userName).join("、") : "-" }}
         </el-descriptions-item>
         <el-descriptions-item label="创建人">
