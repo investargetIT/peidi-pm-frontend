@@ -669,7 +669,8 @@ const DEFAULT_TASK_COLUMNS = [
   { key: "workContent", label: "工作内容", show: true, fixed: "" },
   { key: "priority", label: "优先级", show: true, fixed: "" },
   { key: "title", label: "任务主题", show: true, fixed: "" },
-  { key: "contacters", label: "需求发起人", show: true, fixed: "" },
+  { key: "creator", label: "创建人", show: true, fixed: "" },
+  { key: "contacters", label: "对接人", show: true, fixed: "" },
   { key: "workers", label: "承接人", show: true, fixed: "" },
   { key: "predictDuration", label: "预计工时", show: true, fixed: "" },
   { key: "expectEndDate", label: "期望完成时间", show: true, fixed: "" },
@@ -905,13 +906,13 @@ openTaskFromLink();
             </el-form-item>
           </el-col>
           <el-col :xs="24" :sm="12" :md="6">
-            <el-form-item label="需求发起人">
+            <el-form-item label="对接人">
               <div class="filter-person">
                 <el-tag v-for="tag in form.requester" :key="tag.emplId || tag.name || tag.userId" :disable-transitions="false">
                   {{ tag.name || tag.userName }}
                 </el-tag>
                 <el-button class="button-new-tag" size="small" @click="choosePerson('contacter')">
-                  + 需求发起人
+                  + 对接人
                 </el-button>
               </div>
             </el-form-item>
@@ -992,7 +993,17 @@ openTaskFromLink();
               <span class="clickable-topic" @click="handleTopicClick(scope.row)">{{ scope.row.title }}</span>
             </template>
           </el-table-column>
-          <el-table-column v-if="col.key === 'contacters'" :fixed="col.fixed || undefined" prop="contacters" label="需求发起人" min-width="150">
+          <el-table-column v-if="col.key === 'creator'" :fixed="col.fixed || undefined" prop="creator" label="创建人" min-width="110">
+            <template #header="{ column }">
+              <el-tooltip :content="column.label" placement="top" :show-after="150">
+                <span class="th-title">{{ column.label }}</span>
+              </el-tooltip>
+            </template>
+            <template #default="scope">
+              <span>{{ scope.row.creator?.userName || "-" }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="col.key === 'contacters'" :fixed="col.fixed || undefined" prop="contacters" label="对接人" min-width="150">
             <template #header="{ column }">
               <el-tooltip :content="column.label" placement="top" :show-after="150">
                 <span class="th-title">{{ column.label }}</span>
@@ -1132,7 +1143,7 @@ openTaskFromLink();
     <WorkerDetailModal :workersData="form.assignee" @refresh="workerDetailModalRefresh" ref="workerDetailModalRef" />
     <PersonPicker
       v-model="requesterPickerVisible"
-      title="选择需求发起人"
+      title="选择对接人"
       :selected="requesterPickerSelected"
       @confirm="onRequesterConfirm"
     />

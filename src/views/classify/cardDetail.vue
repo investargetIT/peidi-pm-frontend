@@ -20,8 +20,11 @@
         <el-descriptions-item label="任务主题">
           {{ detail.workTypeName || "-" }}
         </el-descriptions-item>
-        <el-descriptions-item label="需求发起人">
+        <el-descriptions-item label="对接人">
           {{ detail.contacters?.length ? detail.contacters.map(i => i.userName).join("、") : "-" }}
+        </el-descriptions-item>
+        <el-descriptions-item label="创建人">
+          {{ detail.creator?.userName || "-" }}
         </el-descriptions-item>
         <el-descriptions-item label="负责人">
           {{ leaderNamesFromWorkers(detail.workerAds, userNameMap) || "-" }}

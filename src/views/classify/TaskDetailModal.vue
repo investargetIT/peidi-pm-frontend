@@ -28,11 +28,17 @@
       <el-form :model="taskForm">
         <el-row :gutter="20">
           <el-col :span="12">
-            <el-form-item label="需求发起人">
+            <el-form-item label="对接人">
               <span>{{taskData.contacters.map(item => item.userName).join('、')}}</span>
             </el-form-item></el-col>
 
           <el-col :span="12">
+            <el-form-item label="创建人">
+              <span>{{ taskData.creator?.userName || "-" }}</span>
+            </el-form-item></el-col>
+        </el-row>
+        <el-row :gutter="20">
+          <el-col :span="24">
             <el-form-item label="承接人">
               <div class="person-field" :class="{ 'is-empty': !(taskData.workers || []).length }">
                 <span

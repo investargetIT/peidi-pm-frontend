@@ -131,9 +131,15 @@ const exportColumns = [
   { prop: "priorityName", label: "优先级", width: 12 },
   {
     prop: "contacters",
-    label: "需求发起人",
+    label: "对接人",
     width: 20,
     format: (v: any) => joinNames(v)
+  },
+  {
+    prop: "creator",
+    label: "创建人",
+    width: 14,
+    format: (v: any) => v?.userName || v?.name || ""
   },
   {
     prop: "workers",

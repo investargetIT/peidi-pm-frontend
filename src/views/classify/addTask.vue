@@ -253,6 +253,25 @@ const personAvatar = (item: any) =>
   item?.avatar ||
   avatarMap.value.get(String(item?.emplId || item?.userId)) ||
   DefaultAvatar;
+// 创建人（只读展示）：修改/分配时取任务原有创建人；新建时取当前登录人
+const creatorUser = computed(() => {
+  const c: any = newTaskData.value?.creator;
+  if (c?.userName || c?.name) {
+    return { name: c.userName || c.name, emplId: c.userId || c.emplId || "" };
+  }
+  if (ddUserInfo?.name || ddUserInfo?.userid) {
+    return { name: ddUserInfo.name || "", emplId: ddUserInfo.userid || "" };
+  }
+  try {
+    const check = JSON.parse(localStorage.getItem("user-check-info") || "{}");
+    return {
+      name: check?.username || "",
+      emplId: check?.dingId || check?.id || ""
+    };
+  } catch {
+    return { name: "", emplId: "" };
+  }
+});
 
 console.log("taskData", taskData);
 
@@ -447,7 +466,7 @@ const taskRules = ref({
   ],
   difficulty: [{ required: isEdit, message: "选择任务等级", trigger: "change" }],
   endTime: [{ required: isEdit, message: "输入交付时间", trigger: "blur" }],
-  contacters: [{ required: isMy || isNew, message: "选择需求发起人", trigger: "blur" }],
+  contacters: [{ required: isMy || isNew, message: "选择对接人", trigger: "blur" }],
   workers: [{ required: isEdit, message: "选择承接人", trigger: "blur" }],
   description: [{ required: isMy || isNew, message: "输入任务描述", trigger: "change" }],
   attachments: [{ required: false, message: "附件上传", trigger: "change" }],
@@ -1181,21 +1200,34 @@ watch(
         </el-col>
       </el-row>
       <div class="section-title">关联人员</div>
-      <el-form-item label="需求发起人" prop="contacters">
+      <el-form-item label="创建人">
+        <div class="person-field is-disabled" :class="{ 'is-empty': !creatorUser.name }">
+          <span v-if="creatorUser.name" class="person-chip">
+            <el-avatar :size="22" :src="personAvatar(creatorUser)">{{ creatorUser.name.slice(-2) }}</el-avatar>
+            <span class="person-chip-name">{{ creatorUser.name }}</span>
+          </span>
+          <span v-else class="person-placeholder">-</span>
+        </div>
+        <div class="field-hint">
+          <el-icon><InfoFilled /></el-icon>
+          <span>创建人不可修改</span>
+        </div>
+      </el-form-item>
+      <el-form-item label="对接人" prop="contacters">
         <div class="person-field" :class="{ 'is-empty': !newTaskData.contacters.length }">
           <span v-for="(item, index) in newTaskData.contacters" :key="item.emplId || item.name" class="person-chip">
             <el-avatar :size="22" :src="personAvatar(item)">{{ (item.name || '').slice(-2) }}</el-avatar>
             <span class="person-chip-name">{{ item.name }}</span>
             <el-icon v-if="!isEdit" class="person-chip-close" @click="deleteHoster(index)"><Close /></el-icon>
           </span>
-          <span v-if="!newTaskData.contacters.length" class="person-placeholder">请选择需求发起人</span>
+          <span v-if="!newTaskData.contacters.length" class="person-placeholder">请选择对接人</span>
           <el-button class="person-add" :disabled="isEdit" text circle @click="openContacters">
             <el-icon><Plus /></el-icon>
           </el-button>
         </div>
         <div v-if="isEdit" class="field-hint">
           <el-icon><InfoFilled /></el-icon>
-          <span>编辑模式下不可修改需求发起人</span>
+          <span>编辑模式下不可修改对接人</span>
         </div>
       </el-form-item>
       <el-form-item label="承接人" prop="workers">
@@ -1291,8 +1323,8 @@ watch(
     </div>
     <PersonSelectModal
       ref="contacterModalRef"
-      title="需求发起人"
-      picker-title="选择需求发起人"
+      title="对接人"
+      picker-title="选择对接人"
       :selected="newTaskData.contacters"
       ding-choose
       @confirm="onContactersConfirm"

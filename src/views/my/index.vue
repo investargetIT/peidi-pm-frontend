@@ -376,8 +376,9 @@ const DEFAULT_MY_COLUMNS = tab => [
   { key: "workContent", label: "工作内容", show: true, fixed: "" },
   { key: "priority", label: "优先级", show: true, fixed: "" },
   { key: "title", label: "任务主题", show: true, fixed: "" },
+  { key: "creator", label: "创建人", show: true, fixed: "" },
   { key: "description", label: "任务描述", show: true, fixed: "" },
-  { key: "contacters", label: "需求发起人", show: true, fixed: "" },
+  { key: "contacters", label: "对接人", show: true, fixed: "" },
   { key: "workers", label: "承接人", show: true, fixed: "" },
   { key: "predictDuration", label: "预计工时（小时）", show: true, fixed: "" },
   { key: "expectEndDate", label: "期望完成时间", show: true, fixed: "" },
@@ -564,7 +565,7 @@ const supervisorTags = (row: any) => {
     tags.push("负责人");
   }
   if (has(row?.creatorAds)) tags.push("创建人主管");
-  if (has(row?.contacterAds)) tags.push("需求发起人主管");
+  if (has(row?.contacterAds)) tags.push("对接人主管");
   if (has(row?.workerAds)) tags.push("承接人主管");
   return tags;
 };
@@ -826,7 +827,7 @@ const allLength = ref(0);
           @click="switchTab('supervisor')">我负责/主管</button>
       </div>
       <div v-if="activeTab == 'supervisor'" class="tab-note">
-        这里展示我负责的任务，以及我下级创建、或作为需求发起人 / 承接人的任务。任务主题前的标记表示我在该任务中的身份。
+        这里展示我负责的任务，以及我下级创建、或作为对接人 / 承接人的任务。任务主题前的标记表示我在该任务中的身份。
       </div>
       <div class="filter-card">
       <el-form :model="form" label-position="top" class="filter-form">
@@ -881,12 +882,12 @@ const allLength = ref(0);
             </el-form-item>
           </el-col>
           <el-col :xs="12" :sm="8" :md="6">
-            <el-form-item label="需求发起人">
+            <el-form-item label="对接人">
               <div class="filter-person">
                 <el-tag v-for="tag in form.requester" :key="tag.emplId || tag.name || tag.userId" :disable-transitions="false">
                   {{ tag.name || tag.userName }}
                 </el-tag>
-                <el-button size="small" @click="requesterPickerVisible = true">+ 需求发起人</el-button>
+                <el-button size="small" @click="requesterPickerVisible = true">+ 对接人</el-button>
               </div>
             </el-form-item>
           </el-col>
@@ -961,7 +962,12 @@ const allLength = ref(0);
               <span v-else>-</span>
             </template>
           </el-table-column>
-          <el-table-column v-if="col.key === 'contacters'" :fixed="col.fixed || undefined" prop="contacters" label="需求发起人" min-width="150">
+          <el-table-column v-if="col.key === 'creator'" :fixed="col.fixed || undefined" prop="creator" label="创建人" min-width="110">
+            <template #default="scope">
+              <span>{{ scope.row.creator?.userName || "-" }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="col.key === 'contacters'" :fixed="col.fixed || undefined" prop="contacters" label="对接人" min-width="150">
             <template #default="scope">
               <el-tooltip v-if="scope.row.contacters?.length" :content="getAllName(scope.row.contacters)" placement="top">
                 <span class="cell-ellipsis">{{ getAllName(scope.row.contacters) }}</span>
@@ -1075,7 +1081,7 @@ const allLength = ref(0);
     </el-dialog>
     <CloseTask v-if="closeModalShow" v-model:closeModalShow="closeModalShow" :closeData="closeData"
       @refresh="getCurrentPage" />
-    <PersonPicker v-model="requesterPickerVisible" title="选择需求发起人" :selected="requesterPickerSelected"
+    <PersonPicker v-model="requesterPickerVisible" title="选择对接人" :selected="requesterPickerSelected"
       @confirm="onRequesterConfirm" />
     <el-dialog v-model="myColumnDialogVisible" title="自定义列" width="600px" :close-on-click-modal="false">
       <div class="col-cfg-tip">拖动手柄排序，可设置显示与固定；保存后生效，配置按 tab 分别保存在本机。</div>
