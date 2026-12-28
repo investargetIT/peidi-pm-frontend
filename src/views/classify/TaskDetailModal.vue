@@ -425,6 +425,15 @@ const canChangeStatus = (item) => {
   // 若直接用 taskData.statusId，用户把状态选成"已完成"后，选项会立刻互相锁死，
   // 未保存就再也改不回其他状态，只能关掉弹窗重来。
   const baseStatusId = taskDataBackup.value?.statusId ?? taskData.value.statusId;
+  // 业务确认：负责人可把「待处理」直接改为「进行中」
+  // （进行中 id=20 < 待处理 id=21，会被下面按 id 大小判“回退”的逻辑误拦，这里单独放行）
+  if (
+    baseStatusId === 21 &&
+    item.value === '进行中' &&
+    canExamineTask(taskData.value)
+  ) {
+    return false;
+  }
   if (item.id < baseStatusId) {
     // 通常状态不能回退
     // 退回修改-> 已关闭

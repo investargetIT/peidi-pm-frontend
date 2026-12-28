@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { ref, watch, computed, nextTick } from "vue";
-import * as dd from "dingtalk-jsapi";
 import { initDingH5RemoteDebug } from "dingtalk-h5-remote-debug";
 import cardDetail from "./cardDetail.vue";
 import {
@@ -12,7 +11,7 @@ import {
   getTaskTypeApi
 } from "../../api/pmApi";
 import { getDeptInfo } from "../../api/upload";
-import { removeDuplicates, extractEmplId, extractInfo , splitTaskType, sortTaskTypeOptions, sortWorkTypeOptions, isPrimaryTaskType, isPublicWorkType, isDesignWorkTypeItem, workTypeDotColor } from "./utils";
+import { removeDuplicates, extractInfo , splitTaskType, sortTaskTypeOptions, sortWorkTypeOptions, isPrimaryTaskType, isPublicWorkType, isDesignWorkTypeItem, workTypeDotColor } from "./utils";
 import { jsonp } from "vue-jsonp";
 import {
   testAllIPs,
@@ -23,7 +22,7 @@ import Axios from "axios";
 import { message } from "@/utils/message";
 import { ElLoading, ElMessageBox } from "element-plus";
 import WorkerDetailModal from "./workerDetailModal.vue";
-import PersonPicker from "./components/PersonPicker.vue";
+import PersonSelectModal from "./components/PersonSelectModal.vue";
 import { getUserPage } from "@/api/ui";
 import DefaultAvatar from "@/assets/user.jpg";
 import { useUserNameMap, useUserAvatarMap, leaderNamesFromWorkers } from "@/utils/userNameMap";
@@ -202,7 +201,6 @@ getTaskTypeApi({})
 
 
 
-const DINGTALK_CORP_ID = "dingfc722e531a4125b735c2f4657eb6378f";
 defineOptions({
   name: "addTask"
 });
@@ -320,50 +318,6 @@ getEnum({
   }
 });
 
-const choosePerson = type => {
-  // 非钉钉环境无法呼起钉钉通讯录，改用「佩蒂智创组织树」选择器
-  if (!isDingTalk) {
-    openPersonPicker(type);
-    return;
-  }
-  try {
-    const data_this =
-      type == "workers"
-        ? newTaskData.value.workers
-        : newTaskData.value.contacters;
-
-    dd.biz.contact.choose({
-      multiple: true, //是否多选：true多选 false单选； 默认true
-      users: extractEmplId(data_this), //默认选中的用户列表，员工userid；成功回调中应包含该信息
-      corpId: DINGTALK_CORP_ID, //企业id
-      max: 10, //人数限制，当multiple为true才生效，可选范围1-1500
-      onSuccess: function (data) {
-        console.log("data", data);
-        /* data结构
-          [{
-            "name": "张三", //姓名
-            "avatar": "
-    http://g.alicdn.com/avatar/zhangsan.png
-    " //头像图片url，可能为空
-            "emplId": '0573', //员工userid
-           }
-          ]
-        */
-        if (type == "workers") {
-          newTaskData.value.workers = data;
-          console.log("data", data);
-        }
-        if (type == "contacters") {
-          newTaskData.value.contacters = data;
-        }
-        // alert("dd successs: " + JSON.stringify(data));
-      },
-      onFail: function (err) { }
-    });
-  } catch (error) {
-    alert("dd error1: " + error);
-  }
-};
 const newTaskDataDefault = {
   // 任务名称
   taskName: "",
@@ -991,69 +945,27 @@ const workerDetailModalRefresh = (data) => {
   newTaskData.value.workers = data;
 }
 
-// #region 非钉钉环境的人员选择（佩蒂智创组织树）
-const isDingTalk = navigator.userAgent.includes("DingTalk");
-const personPickerVisible = ref(false);
-const personPickerType = ref<"contacters" | "workers" | "personalMatterUser">(
-  "contacters"
-);
-const openPersonPicker = (
-  type: "contacters" | "workers" | "personalMatterUser"
-) => {
-  personPickerType.value = type;
-  personPickerVisible.value = true;
+// #region 需求发起人 / 负责人：与承接人一致的弹窗式添加（先弹已选列表，点「+ 添加」再选人）
+const contacterModalRef = ref(null);
+const openContacters = () => {
+  contacterModalRef.value?.handleShow();
 };
-const personPickerSelected = computed(() => {
-  if (personPickerType.value === "personalMatterUser") {
-    const u = newTaskData.value.personalMatterUser;
-    return u ? [{ name: u.name, emplId: u.emplId }] : [];
-  }
-  const list =
-    personPickerType.value === "contacters"
-      ? newTaskData.value.contacters
-      : newTaskData.value.workers;
-  return (list || []).map((it: any) => ({
-    name: it.name || it.userName,
-    emplId: it.emplId || it.userId
-  }));
-});
-const onPersonPickerConfirm = (users: any[]) => {
-  if (personPickerType.value === "personalMatterUser") {
-    const u = users[0];
-    if (!u) {
-      newTaskData.value.personalMatterUser = null;
-      return;
-    }
-    // 个人事务负责人只收钉钉 userid（dingId），未绑定钉钉的员工不可选
-    if (!u.hasDing) {
-      message("该员工未绑定钉钉，不能作为负责人", { type: "warning" });
-      return;
-    }
-    newTaskData.value.personalMatterUser = {
-      name: u.name,
-      emplId: u.emplId,
-      dingId: u.emplId,
-      hasDing: true,
-      avatar: u.avatar || ""
-    };
-    return;
-  }
-  const mapped = users.map(u => ({
-    name: u.name,
-    emplId: u.emplId,
-    avatar: u.avatar || ""
-  }));
-  if (personPickerType.value === "contacters") {
-    newTaskData.value.contacters = mapped;
-  } else {
-    newTaskData.value.workers = mapped;
-  }
+const onContactersConfirm = (list: any[]) => {
+  newTaskData.value.contacters = list;
 };
+const leaderModalRef = ref(null);
+const openLeader = () => {
+  leaderModalRef.value?.handleShow();
+};
+const onLeaderConfirm = (list: any[]) => {
+  newTaskData.value.personalMatterUser = list[0] || null;
+};
+// #endregion
+
 const openWorkers = () => {
   // 承接人统一走弹窗：内部用组织树(PersonPicker)，外部用下拉，钉钉/非钉钉都支持
   workerDetailModalRef.value?.handleShow();
 };
-// #endregion
 
 // 暴露给父组件读写表单（用于草稿功能）
 const getFormData = () => JSON.parse(JSON.stringify(newTaskData.value));
@@ -1277,7 +1189,7 @@ watch(
             <el-icon v-if="!isEdit" class="person-chip-close" @click="deleteHoster(index)"><Close /></el-icon>
           </span>
           <span v-if="!newTaskData.contacters.length" class="person-placeholder">请选择需求发起人</span>
-          <el-button class="person-add" :disabled="isEdit" text circle @click="choosePerson('contacters')">
+          <el-button class="person-add" :disabled="isEdit" text circle @click="openContacters">
             <el-icon><Plus /></el-icon>
           </el-button>
         </div>
@@ -1317,13 +1229,13 @@ watch(
             </el-icon>
           </span>
           <span v-else class="person-placeholder">请选择负责人</span>
-          <el-button class="person-add" text circle @click="openPersonPicker('personalMatterUser')">
+          <el-button class="person-add" text circle @click="openLeader">
             <el-icon><Plus /></el-icon>
           </el-button>
         </div>
         <div class="field-hint">
           <el-icon><InfoFilled /></el-icon>
-          <span>负责人默认为本人，可从佩蒂智创组织树选择；未绑定钉钉的员工不可选</span>
+          <span>公共类型默认负责人为本人，可自行调整，未绑定钉钉的员工不可选</span>
         </div>
       </el-form-item>
       <div class="section-title">描述与附件</div>
@@ -1377,18 +1289,22 @@ watch(
         {{ isNew ? "立即提交" : "保存修改" }}
       </el-button>
     </div>
-    <PersonPicker
-      v-model="personPickerVisible"
-      :title="
-        personPickerType === 'contacters'
-          ? '选择需求发起人'
-          : personPickerType === 'personalMatterUser'
-            ? '选择负责人'
-            : '选择承接人'
-      "
-      :single="personPickerType === 'personalMatterUser'"
-      :selected="personPickerSelected"
-      @confirm="onPersonPickerConfirm"
+    <PersonSelectModal
+      ref="contacterModalRef"
+      title="需求发起人"
+      picker-title="选择需求发起人"
+      :selected="newTaskData.contacters"
+      ding-choose
+      @confirm="onContactersConfirm"
+    />
+    <PersonSelectModal
+      ref="leaderModalRef"
+      title="负责人"
+      picker-title="选择负责人"
+      :selected="newTaskData.personalMatterUser ? [newTaskData.personalMatterUser] : []"
+      :multiple="false"
+      require-ding
+      @confirm="onLeaderConfirm"
     />
     <WorkerDetailModal :workersData="newTaskData.workers" @refresh="workerDetailModalRefresh" ref="workerDetailModalRef"/>
     <!-- </template> -->

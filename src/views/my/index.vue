@@ -41,7 +41,7 @@ import {
   ElMessageBox,
   dayjs
 } from "element-plus";
-import { updateExpectData, canUpdateTaskStatus, isSuperAdmin } from "../../utils/permission";
+import { updateExpectData, canUpdateTaskStatus, canExamineTask, isSuperAdmin } from "../../utils/permission";
 import Level from "../../components/Common/level.vue";
 import TaskStatus from "../../components/Common/taskStatus.vue";
 import { useRoute } from 'vue-router'
@@ -359,8 +359,7 @@ const switchTab = (tab: "creator" | "worker" | "supervisor") => {
 // 快捷操作列宽：按当前页最多可见按钮数动态计算
 const countMyRowActions = row => {
   let n = 0;
-  if (!row.workers?.length && row.statusName != '已完成' && row.statusName != '已关闭') n++;
-  if (row.workers?.length && row.predictDuration) n++;
+  if (activeTab.value === "supervisor" && !row.workers?.length && row.statusName != '已完成' && row.statusName != '已关闭') n++; // 分配
   if (row.statusName != '已完成' && row.statusName != '已关闭' && row.workers?.length) n++;
   if (row.statusName != '已关闭') n++;
   return n;
@@ -385,8 +384,8 @@ const DEFAULT_MY_COLUMNS = tab => [
   { key: "endTime", label: "交付时间", show: true, fixed: "" },
   { key: "status", label: "任务状态", show: true, fixed: "" },
   { key: "closeReason", label: "关闭原因", show: true, fixed: "" },
-  // 我承接/我发起：快捷操作固定右侧；我负责/主管：不固定
-  { key: "actions", label: "快捷操作", show: true, fixed: tab === "supervisor" ? "" : "right" }
+  // 快捷操作统一固定右侧
+  { key: "actions", label: "快捷操作", show: true, fixed: "right" }
 ];
 const myColumnsKey = tab => `peidi-my-columns-${tab}`;
 const loadMyColumns = tab => {
@@ -403,7 +402,13 @@ const loadMyColumns = tab => {
       if (!def || used.has(item.key)) return;
       used.add(item.key);
       const fixed = item && ["left", "right"].includes(item.fixed) ? item.fixed : "";
-      out.push({ key: def.key, label: def.label, show: item.show !== false, fixed });
+      out.push({
+        key: def.key,
+        label: def.label,
+        show: item.show !== false,
+        // 我负责/主管：快捷操作固定右侧（忽略本地旧配置）
+        fixed: def.key === "actions" && tab === "supervisor" ? "right" : fixed
+      });
     });
     defaults.forEach(def => {
       if (!used.has(def.key)) out.push({ ...def });
@@ -433,7 +438,12 @@ const openMyColumnDialog = () => {
   myColumnDialogVisible.value = true;
 };
 const saveMyColumnConfig = () => {
-  myColumns.value = myDialogColumns.value.map(c => ({ ...c }));
+  const cols = myDialogColumns.value.map(c => ({ ...c }));
+  if (activeTab.value === "supervisor") {
+    const actionCol = cols.find(c => c.key === "actions");
+    if (actionCol) actionCol.fixed = "right";
+  }
+  myColumns.value = cols;
   saveMyColumns();
   myColumnDialogVisible.value = false;
 };
@@ -622,6 +632,10 @@ const clear = () => {
 };
 
 
+// 任务表单弹窗（AddTask）：my = 修改基本信息；edit + examine = 分配（与任务列表 /index 一致）
+const dialogActionType = ref<"my" | "edit">("my");
+const dialogExamine = ref(false);
+
 const updateMyTask = val => {
   if (val.statusName == '已关闭') {
     message("该任务已关闭,无法修改", { type: "warning" });
@@ -636,7 +650,36 @@ const updateMyTask = val => {
     );
     return
   }
+  dialogActionType.value = "my";
+  dialogExamine.value = false;
   taskData.value = val;
+  dialogFormVisible.value = true;
+};
+
+// 分配任务：与任务列表 classify/index.vue 的 updateTaskFun 一致（edit 模式 + isExamine=true）
+const updateTaskFun = data => {
+  const row = JSON.parse(JSON.stringify(data));
+  const newArr: any[] = [];
+  if (row.attachments) {
+    row.attachments.map(item => {
+      if (!item) return;
+      if (!item.response) {
+        newArr.push({
+          raw: { name: item },
+          response: { success: true },
+          name: item,
+          status: "success",
+          uid: Date.now()
+        });
+      } else {
+        newArr.push({ ...item });
+      }
+    });
+  }
+  row.attachments = JSON.parse(JSON.stringify(newArr));
+  dialogActionType.value = "edit";
+  dialogExamine.value = true;
+  taskData.value = row;
   dialogFormVisible.value = true;
 };
 
@@ -907,11 +950,7 @@ const allLength = ref(0);
                 <el-tag v-for="tag in supervisorTags(scope.row)" :key="tag" size="small" effect="plain"
                   class="sup-tag">{{ tag }}</el-tag>
               </template>
-              <span class="clickable-topic" @click="
-                  activeTab == 'creator'
-                    ? updateMyTask(scope.row)
-                    : handleTopicClick(scope.row)
-                ">{{ scope.row.title }}</span>
+              <span class="clickable-topic" @click="handleTopicClick(scope.row)">{{ scope.row.title }}</span>
             </template>
           </el-table-column>
           <el-table-column v-if="col.key === 'description'" :fixed="col.fixed || undefined" prop="description" label="任务描述" min-width="200">
@@ -979,6 +1018,13 @@ const allLength = ref(0);
           <el-table-column v-if="col.key === 'actions'" :fixed="col.fixed || undefined" label="快捷操作" :width="myActionsColWidth">
             <template #default="scope">
               <div class="flex op-btns">
+              <!-- 我负责/主管：分配按钮，显示/权限逻辑与任务列表 /index 一致 -->
+              <el-button size="small" type="primary"
+                v-if="activeTab == 'supervisor' && !scope.row.workers?.length && scope.row.statusName != '已完成' && scope.row.statusName != '已关闭'"
+                :disabled="!isSuperAdminUser && (!canExamineTask(scope.row) || scope.row.statusName == '已关闭')"
+                @click="updateTaskFun(scope.row)">
+                分配
+              </el-button>
               <el-button size="small" @click="completeTask(scope.row)"
                 v-if="scope.row.statusName != '已完成' && scope.row.statusName != '已关闭' && scope.row.workers?.length"
                 :disabled="!isSuperAdminUser && (!canUpdateTaskStatus(scope.row) || scope.row.statusName == '待审核')">
@@ -1020,11 +1066,12 @@ const allLength = ref(0);
     <TaskDetailModal @closeModal="taskDetailModal.isVisible = false" v-if="taskDetailModal.isVisible"
       :taskDetail="taskDetailModal.taskDetail" :taskStatus="taskStatus">
     </TaskDetailModal>
-    <el-dialog v-model="dialogFormVisible" title="修改任务" width="800">
+    <el-dialog v-model="dialogFormVisible" title="修改任务"
+      :width="dialogActionType === 'edit' ? '1000px' : '800px'" top="4vh" :close-on-click-modal="false">
       <!-- <myTask v-if="dialogFormVisible" @finish="getCurrentPage" @close="dialogFormVisible = false" actionType="edit"
         :taskData="taskData" /> -->
-      <AddTask v-if="dialogFormVisible" @finish="getCurrentPage" @close="dialogFormVisible = false" :actionType="'my'"
-        :taskData="taskData" />
+      <AddTask v-if="dialogFormVisible" @finish="getCurrentPage" @close="dialogFormVisible = false"
+        :actionType="dialogActionType" :taskData="taskData" :examine="dialogExamine" :show-title="false" />
     </el-dialog>
     <CloseTask v-if="closeModalShow" v-model:closeModalShow="closeModalShow" :closeData="closeData"
       @refresh="getCurrentPage" />
