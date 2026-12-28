@@ -1366,6 +1366,11 @@ openTaskFromLink();
     background: var(--el-color-primary);
     border-color: var(--el-color-primary);
     box-shadow: 0 2px 8px rgb(72 112 253 / 25%);
+
+    /* 选中态蓝底：圆点改白色，避免蓝点融进蓝底 */
+    .tab-dot {
+      background: #fff !important;
+    }
   }
 }
 
