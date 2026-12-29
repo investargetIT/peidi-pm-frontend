@@ -919,7 +919,7 @@ const allLength = ref(0);
         </div>
       </el-form>
       </div>
-      <el-table v-loading="tableLoading" :row-class-name="tableRowClassName" :data="currentPage" :fit="false" style="
+      <el-table v-loading="tableLoading" :row-class-name="tableRowClassName" :data="currentPage" :fit="true" style="
           width: 100%;
           color: #000;
           border: 1px solid #eee;
@@ -1134,6 +1134,8 @@ const allLength = ref(0);
   flex-direction: column;
   align-items: center;
   width: 100%;
+  /* 覆盖 Tailwind .container 在宽屏下的 max-width，避免右侧留白 */
+  max-width: none;
 
   /* padding-top: 54px; */
   padding: 0 30px;

@@ -5,12 +5,14 @@ import { useTags } from "@/layout/hooks/useTag";
 import { useGlobal, isNumber } from "@pureadmin/utils";
 import BackTopIcon from "@/assets/svg/back_top.svg?component";
 import { h, computed, Transition, defineComponent } from "vue";
+import { useRoute } from "vue-router";
 import { usePermissionStoreHook } from "@/store/modules/permission";
 
 const props = defineProps({
   fixedHeader: Boolean
 });
 
+const route = useRoute();
 const { showModel } = useTags();
 const { $storage, $config } = useGlobal<GlobalPropertiesApi>();
 
@@ -40,7 +42,12 @@ const layout = computed(() => {
   return $storage?.layout.layout === "vertical";
 });
 
+/** 任务系统这三个页面默认铺满 100% 宽度，不受布局「内容区宽度」设置影响 */
+const FULL_WIDTH_PATHS = ["/index", "/my/index", "/addTask/index"];
+const isFullWidthPage = computed(() => FULL_WIDTH_PATHS.includes(route.path));
+
 const getMainWidth = computed(() => {
+  if (isFullWidthPage.value) return "100%";
   return isNumber(stretch.value)
     ? stretch.value + "px"
     : stretch.value
@@ -147,6 +154,7 @@ const transitionMain = defineComponent({
                       :key="fullPath"
                       :frameInfo="frameInfo"
                       class="main-content"
+                      :class="{ 'main-content-full': isFullWidthPage }"
                     />
                   </keep-alive>
                   <component
@@ -155,6 +163,7 @@ const transitionMain = defineComponent({
                     :key="fullPath"
                     :frameInfo="frameInfo"
                     class="main-content"
+                    :class="{ 'main-content-full': isFullWidthPage }"
                   />
                 </transitionMain>
               </div>
@@ -171,6 +180,7 @@ const transitionMain = defineComponent({
                     :key="fullPath"
                     :frameInfo="frameInfo"
                     class="main-content"
+                    :class="{ 'main-content-full': isFullWidthPage }"
                   />
                 </keep-alive>
                 <component
@@ -179,6 +189,7 @@ const transitionMain = defineComponent({
                   :key="fullPath"
                   :frameInfo="frameInfo"
                   class="main-content"
+                  :class="{ 'main-content-full': isFullWidthPage }"
                 />
               </transitionMain>
             </div>
@@ -209,5 +220,10 @@ const transitionMain = defineComponent({
 
 .main-content {
   margin: 24px;
+}
+
+/* 任务系统三页：左右由页面自身 padding 控制留白（铺满 100% 宽度），上下保留间距 */
+.main-content.main-content-full {
+  margin: 24px 0;
 }
 </style>

@@ -106,7 +106,7 @@ const routes = [
         name: "my",
         component: () => import("@/views/my/index.vue"),
         meta: {
-          title: "我的",
+          title: "我的任务",
           showParent: false
         }
       }

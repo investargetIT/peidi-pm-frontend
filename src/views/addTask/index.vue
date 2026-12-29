@@ -22,11 +22,10 @@ if (navigator.userAgent.includes("DingTalk")) {
   width: 100%;
 }
 
-/* 靠左对齐、限宽；左边距与任务列表 .container 一致 */
+/* 铺满整行；左右留白与任务列表 .container 一致 */
 .add-task-inner {
   box-sizing: border-box;
   width: 100%;
-  max-width: 1120px;
   padding: 0 30px 24px;
 }
 </style>
