@@ -1,3 +1,4 @@
+import type { AxiosProgressEvent } from "axios";
 import { http } from "@/utils/http";
 
 export type UserResult = {
@@ -590,5 +591,95 @@ export const deleteMeetingFile = (data: {
 }) => {
   return http.request("post", baseUrlApi("/meeting-room/file/delete"), {
     data
+  });
+};
+
+/* ======================= 语音转文字（会议录音转写） ======================= */
+
+export type AudioTaskStatus = "PENDING" | "RUNNING" | "DONE" | "FAILED";
+
+export interface AudioTranscribeTaskRes {
+  taskId: string;
+  status: AudioTaskStatus;
+  statusLabel: string;
+  sourceType: "URL" | "OSS" | string;
+  fileName: string;
+  format: string;
+  meetingRoomBookId?: number | null;
+  audioSignedUrl?: string | null;
+  withSummary: boolean;
+  transcript?: string | null;
+  decisions?: string[] | null;
+  errorMessage?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  finishedAt?: string | null;
+}
+
+export interface AudioTranscribeUploadParams {
+  file: File;
+  meetingRoomBookId?: number;
+  withSummary?: boolean;
+  format?: string;
+}
+
+// 上传音频文件并提交转写（multipart/form-data，大文件不设 30s 超时，支持上传进度）
+export const uploadAudioTranscribe = (
+  params: AudioTranscribeUploadParams,
+  onUploadProgress?: (percent: number) => void
+) => {
+  const formData = new FormData();
+  formData.append("file", params.file);
+  formData.append("withSummary", String(params.withSummary ?? true));
+  if (params.meetingRoomBookId != null) {
+    formData.append("meetingRoomBookId", String(params.meetingRoomBookId));
+  }
+  if (params.format) {
+    formData.append("format", params.format);
+  }
+  return http.request("post", baseUrlApi("/audio/transcribe/upload"), {
+    data: formData,
+    headers: {
+      "Content-Type": "multipart/form-data"
+    },
+    timeout: 0,
+    onUploadProgress: (event: AxiosProgressEvent) => {
+      if (!onUploadProgress || !event?.total) return;
+      const percent = Math.min(
+        100,
+        Math.round((event.loaded * 100) / event.total)
+      );
+      onUploadProgress(percent);
+    }
+  });
+};
+
+export interface AudioTranscribeUrlParams {
+  audioUrl: string;
+  format?: string;
+  prompt?: string;
+  withSummary?: boolean;
+  meetingRoomBookId?: number;
+}
+
+// 通过公网音频 URL 提交转写（后端会校验 SSRF，仅允许 http/https 公网地址）
+export const submitAudioTranscribeUrl = (data: AudioTranscribeUrlParams) => {
+  return http.request("post", baseUrlApi("/audio/transcribe"), {
+    data
+  });
+};
+
+// 查询单个转写任务状态与结果（会实时签发 audioSignedUrl）
+export const getAudioTranscribeTask = (taskId: string) => {
+  return http.request(
+    "get",
+    baseUrlApi(`/audio/task/${encodeURIComponent(taskId)}`)
+  );
+};
+
+// 查询当前用户最近的转写任务列表（不签发 audioSignedUrl，回放需调详情接口）
+export const getAudioTranscribeTasks = (limit = 20) => {
+  return http.request("get", baseUrlApi("/audio/tasks"), {
+    params: { limit }
   });
 };

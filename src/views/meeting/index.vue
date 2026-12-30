@@ -28,6 +28,7 @@ import UserIcon from "@iconify-icons/ri/user-line";
 import axios from "axios";
 import RefreshIcon from "@iconify-icons/ri/refresh-line";
 import UploadIcon from "@iconify-icons/ri/upload-2-line";
+import MicIcon from "@iconify-icons/ri/mic-line";
 import AddIcon from "@iconify-icons/ri/add-line";
 import DeleteIcon from "@iconify-icons/ri/delete-bin-line";
 import FullscreenIcon from "@iconify-icons/ri/fullscreen-line";
@@ -55,13 +56,19 @@ import {
   generateMeetingDecisions,
   getSharedMeetingFiles,
   getMeetingAttendees,
+  uploadAudioTranscribe,
+  submitAudioTranscribeUrl,
+  getAudioTranscribeTask,
+  getAudioTranscribeTasks,
   type MeetingRole,
   type MeetingRoomBookItem,
   type MeetingRoomFileItem,
   type SharedMeetingFileItem,
   type MeetingAttendeeItem,
   type MeetingRoomDoc,
-  type MeetingRoomDocLog
+  type MeetingRoomDocLog,
+  type AudioTaskStatus,
+  type AudioTranscribeTaskRes
 } from "@/api/pmApi";
 
 defineOptions({
@@ -844,6 +851,597 @@ const confirmAiDecisions = () => {
   ElMessage.success(`已添加 ${selected.length} 条决策与共识`);
 };
 
+/* ======================= 语音转文字（会议录音转写） ======================= */
+
+const ASR_ALLOWED_EXTS = ["mp3", "wav", "flac", "m4a", "ogg"];
+const ASR_SUPPORTED_ACCEPT = ".mp3,.wav,.flac,.m4a,.ogg";
+const ASR_MAX_SIZE_MB = 100;
+const ASR_MAX_SIZE_BYTES = ASR_MAX_SIZE_MB * 1024 * 1024;
+const ASR_POLL_INTERVAL_MS = 3000;
+const ASR_POLL_MAX_INTERVAL_MS = 5000;
+const ASR_POLL_MAX_FAILURES = 5;
+const ASR_PAGE_SIZE = 20;
+
+type AsrTagType = "primary" | "success" | "danger" | "info" | "warning";
+type AsrApplyMode = "append" | "overwrite";
+type AsrSubmitMode = "file" | "url";
+
+const asrDialogVisible = ref(false);
+const asrSubmitMode = ref<AsrSubmitMode>("file");
+const asrUploading = ref(false);
+const asrUploadPercent = ref(0);
+const asrUrlSubmitting = ref(false);
+const asrAudioUrl = ref("");
+const asrTasksLoading = ref(false);
+const asrDetailLoading = ref(false);
+const asrPollError = ref("");
+const asrTasks = ref<AudioTranscribeTaskRes[]>([]);
+const asrSelectedTaskId = ref<string | null>(null);
+
+const asrApplyDialogVisible = ref(false);
+const asrApplyTask = ref<AudioTranscribeTaskRes | null>(null);
+const asrApplyMode = ref<AsrApplyMode>("append");
+const asrApplyDecisionCandidates = ref<string[]>([]);
+const asrApplyDecisionSelected = ref<number[]>([]);
+
+let asrPollTimer: ReturnType<typeof setTimeout> | null = null;
+let asrPollTaskId: string | null = null;
+let asrPollFailures = 0;
+let asrPollInterval = ASR_POLL_INTERVAL_MS;
+let asrListSeq = 0;
+let asrUploadSeq = 0;
+let asrAutoPreviewTaskId: string | null = null;
+
+const asrTask = computed<AudioTranscribeTaskRes | null>(() => {
+  if (!asrSelectedTaskId.value) return null;
+  return (
+    asrTasks.value.find(item => item.taskId === asrSelectedTaskId.value) || null
+  );
+});
+
+const asrRunningTask = computed<AudioTranscribeTaskRes | null>(
+  () =>
+    asrTasks.value.find(
+      item => item.status === "PENDING" || item.status === "RUNNING"
+    ) || null
+);
+
+const asrIsActive = computed(() => Boolean(asrRunningTask.value));
+const asrSubmitting = computed(
+  () => asrUploading.value || asrUrlSubmitting.value
+);
+const hasExistingSummary = computed(() =>
+  Boolean(normalizeSummaryHtml(docSummary.value))
+);
+
+const isAsrStatusActive = (status?: AudioTaskStatus | string) =>
+  status === "PENDING" || status === "RUNNING";
+
+const asrStatusTagType = (status?: AudioTaskStatus | string): AsrTagType => {
+  if (status === "DONE") return "success";
+  if (status === "FAILED") return "danger";
+  if (status === "RUNNING") return "primary";
+  return "info";
+};
+
+const formatAsrTime = (value?: string | null) => {
+  if (!value) return "";
+  return value.replace("T", " ").slice(0, 16);
+};
+
+const getAsrFileExt = (fileName: string) => {
+  const index = fileName.lastIndexOf(".");
+  return index >= 0 ? fileName.slice(index + 1).toLowerCase() : "";
+};
+
+const getApiErrorMessage = (err: any, fallback: string) => {
+  const data = err?.response?.data;
+  const message = data?.msg || data?.message || err?.msg;
+  if (message) return String(message);
+  const raw = err?.message ? String(err.message) : "";
+  if (raw && !raw.startsWith("Request failed with status code")) return raw;
+  return fallback;
+};
+
+const assertApiSuccess = (res: any, fallback: string) => {
+  if (res && res.success === false) {
+    throw new Error(res.msg || fallback);
+  }
+  return res;
+};
+
+// 把模型返回的纯文本纪要转成 wangEditor 可识别的 HTML（保留段落、小节标题与加粗）
+const transcriptToHtml = (text: string) => {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const headingPattern = /^(?:[一二三四五六七八九十]+[、.．]|#{1,6}\s+)/;
+  const parts: string[] = [];
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const isHeading = headingPattern.test(line);
+    const content = escapeHtml(line.replace(/^#{1,6}\s+/, "")).replace(
+      /\*\*(.+?)\*\*/g,
+      "<strong>$1</strong>"
+    );
+    parts.push(
+      isHeading ? `<p><strong>${content}</strong></p>` : `<p>${content}</p>`
+    );
+  }
+  return parts.join("");
+};
+
+const stopAsrPolling = () => {
+  if (asrPollTimer) {
+    clearTimeout(asrPollTimer);
+    asrPollTimer = null;
+  }
+  asrPollTaskId = null;
+};
+
+const mergeAsrTask = (task: AudioTranscribeTaskRes) => {
+  const index = asrTasks.value.findIndex(item => item.taskId === task.taskId);
+  if (index >= 0) {
+    const next = [...asrTasks.value];
+    next[index] = { ...next[index], ...task };
+    asrTasks.value = next;
+  } else {
+    asrTasks.value = [task, ...asrTasks.value];
+  }
+};
+
+const scheduleAsrPoll = (taskId: string, delay: number) => {
+  if (asrPollTimer) clearTimeout(asrPollTimer);
+  asrPollTimer = setTimeout(() => {
+    asrPollTimer = null;
+    pollAsrTask(taskId);
+  }, delay);
+};
+
+const handleAsrTaskUpdate = (task: AudioTranscribeTaskRes) => {
+  mergeAsrTask(task);
+  if (task.status === "DONE") {
+    if (asrAutoPreviewTaskId === task.taskId) {
+      asrAutoPreviewTaskId = null;
+      if (asrDialogVisible.value) {
+        openAsrApplyDialog(task);
+      } else {
+        ElMessage.success("录音转写已完成，可在「录音转文字」中查看并回填");
+      }
+    } else if (
+      asrDialogVisible.value &&
+      asrSelectedTaskId.value === task.taskId
+    ) {
+      ElMessage.success("录音转写已完成");
+    }
+  } else if (task.status === "FAILED") {
+    if (asrAutoPreviewTaskId === task.taskId) {
+      asrAutoPreviewTaskId = null;
+    }
+    const message = task.errorMessage || "录音转写失败";
+    asrPollError.value = message;
+    ElMessage.error(message);
+  }
+};
+
+const pollAsrTask = async (taskId: string) => {
+  if (asrPollTaskId !== taskId) return;
+  try {
+    const res: any = await getAudioTranscribeTask(taskId);
+    if (asrPollTaskId !== taskId) return;
+    assertApiSuccess(res, "查询转写进度失败");
+    const task: AudioTranscribeTaskRes | undefined = res?.data;
+    if (!task) {
+      throw new Error("查询转写进度失败");
+    }
+    asrPollFailures = 0;
+    asrPollInterval = ASR_POLL_INTERVAL_MS;
+    asrPollError.value = "";
+    handleAsrTaskUpdate(task);
+    if (isAsrStatusActive(task.status)) {
+      scheduleAsrPoll(taskId, asrPollInterval);
+    } else {
+      stopAsrPolling();
+    }
+  } catch (err: any) {
+    if (asrPollTaskId !== taskId) return;
+    asrPollFailures += 1;
+    if (asrPollFailures >= ASR_POLL_MAX_FAILURES) {
+      asrPollError.value = getApiErrorMessage(
+        err,
+        "查询转写进度失败，请稍后重试"
+      );
+      stopAsrPolling();
+      return;
+    }
+    asrPollInterval = Math.min(
+      asrPollInterval + 1000,
+      ASR_POLL_MAX_INTERVAL_MS
+    );
+    scheduleAsrPoll(taskId, asrPollInterval);
+  }
+};
+
+const startAsrPolling = (taskId: string) => {
+  stopAsrPolling();
+  asrPollTaskId = taskId;
+  asrPollFailures = 0;
+  asrPollInterval = ASR_POLL_INTERVAL_MS;
+  asrPollError.value = "";
+  scheduleAsrPoll(taskId, 0);
+};
+
+const retryAsrPoll = () => {
+  if (!asrTask.value || !isAsrStatusActive(asrTask.value.status)) return;
+  startAsrPolling(asrTask.value.taskId);
+};
+
+const fetchAsrTaskDetail = async (taskId: string, silent = false) => {
+  try {
+    const res: any = await getAudioTranscribeTask(taskId);
+    assertApiSuccess(res, "获取转写结果失败");
+    const task: AudioTranscribeTaskRes | undefined = res?.data;
+    if (!task?.taskId) return null;
+    const currentId = selectedMeeting.value?.id;
+    if (
+      currentId != null &&
+      task.meetingRoomBookId != null &&
+      task.meetingRoomBookId !== currentId
+    ) {
+      return null;
+    }
+    mergeAsrTask(task);
+    return task;
+  } catch (err: any) {
+    if (!silent) {
+      ElMessage.error(getApiErrorMessage(err, "获取转写结果失败"));
+    }
+    return null;
+  }
+};
+
+const fetchAsrTasks = async (
+  meetingId: number,
+  options?: { silent?: boolean }
+) => {
+  const seq = ++asrListSeq;
+  asrTasksLoading.value = true;
+  try {
+    const res: any = await getAudioTranscribeTasks(ASR_PAGE_SIZE);
+    assertApiSuccess(res, "获取转写记录失败");
+    if (seq !== asrListSeq || selectedMeeting.value?.id !== meetingId) return;
+    const list: AudioTranscribeTaskRes[] = Array.isArray(res?.data)
+      ? res.data
+      : [];
+    const mine = list.filter(task => task.meetingRoomBookId === meetingId);
+    const prevMap = new Map(asrTasks.value.map(task => [task.taskId, task]));
+    const merged = mine.map(task => {
+      const prev = prevMap.get(task.taskId);
+      if (!prev) return task;
+      // 列表接口不签发 audioSignedUrl，合并时保留已拿到的签名地址与结果详情
+      return {
+        ...prev,
+        ...task,
+        audioSignedUrl: task.audioSignedUrl ?? prev.audioSignedUrl,
+        transcript: task.transcript ?? prev.transcript,
+        decisions: task.decisions ?? prev.decisions,
+        errorMessage: task.errorMessage ?? prev.errorMessage
+      };
+    });
+    asrTasks.value = merged;
+    if (
+      !asrSelectedTaskId.value ||
+      !merged.some(item => item.taskId === asrSelectedTaskId.value)
+    ) {
+      const active = merged.find(item => isAsrStatusActive(item.status));
+      const preferred = active || merged[0] || null;
+      asrSelectedTaskId.value = preferred?.taskId ?? null;
+    }
+    const active = merged.find(item => isAsrStatusActive(item.status));
+    if (active && asrPollTaskId !== active.taskId) {
+      startAsrPolling(active.taskId);
+    }
+  } catch (err: any) {
+    if (!options?.silent) {
+      console.error("获取转写记录失败:", err);
+      ElMessage.error(getApiErrorMessage(err, "获取转写记录失败"));
+    }
+  } finally {
+    if (seq === asrListSeq) {
+      asrTasksLoading.value = false;
+    }
+  }
+};
+
+const beforeAsrUpload = (rawFile: File) => {
+  if (!selectedMeeting.value || !canEditMeeting.value) {
+    ElMessage.warning("当前会议不可编辑，无法使用录音转文字");
+    return false;
+  }
+  const ext = getAsrFileExt(rawFile.name || "");
+  if (!ASR_ALLOWED_EXTS.includes(ext)) {
+    ElMessage.warning(`仅支持 ${ASR_ALLOWED_EXTS.join(" / ")} 格式的音频文件`);
+    return false;
+  }
+  if (rawFile.size <= 0) {
+    ElMessage.warning("音频文件不能为空");
+    return false;
+  }
+  if (rawFile.size > ASR_MAX_SIZE_BYTES) {
+    ElMessage.warning(`音频文件大小不能超过 ${ASR_MAX_SIZE_MB}MB`);
+    return false;
+  }
+  return true;
+};
+
+const handleAsrUpload = async (options: UploadRequestOptions) => {
+  const current = selectedMeeting.value;
+  if (!current || !canEditMeeting.value) return;
+  if (asrUploading.value || asrUrlSubmitting.value) return;
+  if (asrRunningTask.value) {
+    ElMessage.warning("当前有转写任务正在进行，请等待完成后再上传");
+    return;
+  }
+  const file = options.file;
+  const ext = getAsrFileExt(file.name || "");
+  const meetingId = current.id;
+  const seq = ++asrUploadSeq;
+  asrUploading.value = true;
+  asrUploadPercent.value = 0;
+  asrPollError.value = "";
+  try {
+    const res: any = await uploadAudioTranscribe(
+      {
+        file,
+        meetingRoomBookId: meetingId,
+        withSummary: true,
+        format: ext || undefined
+      },
+      percent => {
+        if (seq === asrUploadSeq) {
+          asrUploadPercent.value = percent;
+        }
+      }
+    );
+    assertApiSuccess(res, "提交转写失败");
+    if (seq !== asrUploadSeq || selectedMeeting.value?.id !== meetingId) {
+      return;
+    }
+    const task: AudioTranscribeTaskRes | undefined = res?.data;
+    if (!task?.taskId) {
+      throw new Error("转写任务创建失败");
+    }
+    mergeAsrTask(task);
+    asrSelectedTaskId.value = task.taskId;
+    asrAutoPreviewTaskId = task.taskId;
+    options.onSuccess?.(res);
+    ElMessage.success("音频已上传，正在转写");
+    if (isAsrStatusActive(task.status)) {
+      startAsrPolling(task.taskId);
+    } else {
+      handleAsrTaskUpdate(task);
+    }
+  } catch (err: any) {
+    if (seq !== asrUploadSeq) return;
+    ElMessage.error(getApiErrorMessage(err, "上传音频失败"));
+    options.onError?.(err);
+  } finally {
+    if (seq === asrUploadSeq) {
+      asrUploading.value = false;
+    }
+  }
+};
+
+const handleAsrUrlSubmit = async () => {
+  const current = selectedMeeting.value;
+  if (!current || !canEditMeeting.value) return;
+  if (asrUrlSubmitting.value || asrUploading.value) return;
+  if (asrRunningTask.value) {
+    ElMessage.warning("当前有转写任务正在进行，请等待完成后再提交");
+    return;
+  }
+  const rawUrl = asrAudioUrl.value.trim();
+  if (!rawUrl) {
+    ElMessage.warning("请输入公网音频链接");
+    return;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    ElMessage.warning("请输入正确的 http/https 音频地址");
+    return;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    ElMessage.warning("音频链接仅支持 http/https 公网地址");
+    return;
+  }
+  const ext = getAsrFileExt((parsed.pathname || "").replace(/\/+$/, ""));
+  if (!ASR_ALLOWED_EXTS.includes(ext)) {
+    ElMessage.warning(
+      `无法从链接识别音频格式，链接需以 ${ASR_ALLOWED_EXTS.join(" / ")} 结尾`
+    );
+    return;
+  }
+  const meetingId = current.id;
+  const seq = ++asrUploadSeq;
+  asrUrlSubmitting.value = true;
+  asrPollError.value = "";
+  try {
+    const res: any = await submitAudioTranscribeUrl({
+      audioUrl: rawUrl,
+      format: ext,
+      withSummary: true,
+      meetingRoomBookId: meetingId
+    });
+    assertApiSuccess(res, "提交转写失败");
+    if (seq !== asrUploadSeq || selectedMeeting.value?.id !== meetingId) {
+      return;
+    }
+    const task: AudioTranscribeTaskRes | undefined = res?.data;
+    if (!task?.taskId) {
+      throw new Error("转写任务创建失败");
+    }
+    mergeAsrTask(task);
+    asrSelectedTaskId.value = task.taskId;
+    asrAutoPreviewTaskId = task.taskId;
+    asrAudioUrl.value = "";
+    ElMessage.success("音频链接已提交，正在转写");
+    if (isAsrStatusActive(task.status)) {
+      startAsrPolling(task.taskId);
+    } else {
+      handleAsrTaskUpdate(task);
+    }
+  } catch (err: any) {
+    if (seq !== asrUploadSeq) return;
+    ElMessage.error(getApiErrorMessage(err, "提交转写失败"));
+  } finally {
+    if (seq === asrUploadSeq) {
+      asrUrlSubmitting.value = false;
+    }
+  }
+};
+
+const handleSelectAsrTask = async (task: AudioTranscribeTaskRes) => {
+  if (!task?.taskId) return;
+  asrSelectedTaskId.value = task.taskId;
+  asrPollError.value = "";
+  if (isAsrStatusActive(task.status)) {
+    if (asrPollTaskId !== task.taskId) {
+      startAsrPolling(task.taskId);
+    }
+    return;
+  }
+  if (!task.audioSignedUrl || !task.transcript) {
+    asrDetailLoading.value = true;
+    try {
+      await fetchAsrTaskDetail(task.taskId);
+    } finally {
+      asrDetailLoading.value = false;
+    }
+  }
+};
+
+const openAsrDialog = async () => {
+  const current = selectedMeeting.value;
+  if (!current) return;
+  asrDialogVisible.value = true;
+  asrPollError.value = "";
+  await fetchAsrTasks(current.id, { silent: true });
+  const selected = asrTask.value;
+  if (
+    selected &&
+    !isAsrStatusActive(selected.status) &&
+    !selected.audioSignedUrl
+  ) {
+    fetchAsrTaskDetail(selected.taskId, true);
+  }
+};
+
+const openAsrApplyDialog = async (target?: AudioTranscribeTaskRes | null) => {
+  let task = target || asrTask.value;
+  if (!task || task.status !== "DONE") return;
+  if (!selectedMeeting.value || !canEditMeeting.value) {
+    ElMessage.warning("当前会议不可编辑，无法回填会议纪要");
+    return;
+  }
+  if (!task.transcript || !task.transcript.trim()) {
+    const detail = await fetchAsrTaskDetail(task.taskId, true);
+    const latest =
+      detail ||
+      asrTasks.value.find(item => item.taskId === task!.taskId) ||
+      null;
+    if (!latest?.transcript || !latest.transcript.trim()) {
+      ElMessage.warning("本次转写结果为空，无法回填");
+      return;
+    }
+    task = latest;
+  }
+  asrApplyTask.value = task;
+  asrApplyMode.value = hasExistingSummary.value ? "append" : "overwrite";
+  const candidates = Array.from(
+    new Set(
+      (task.decisions || [])
+        .map(item => String(item || "").trim())
+        .filter(Boolean)
+    )
+  );
+  const existingDecisions = new Set(
+    docDecisions.value.map(item => (item || "").trim()).filter(Boolean)
+  );
+  const filtered = candidates.filter(item => !existingDecisions.has(item));
+  asrApplyDecisionCandidates.value = filtered;
+  asrApplyDecisionSelected.value = filtered.map((_, index) => index);
+  asrApplyDialogVisible.value = true;
+  if (!task.audioSignedUrl) {
+    // 详情接口会重新签发 2 小时有效的回放地址，拿到后刷新弹窗里的播放器
+    fetchAsrTaskDetail(task.taskId, true).then(detail => {
+      if (detail && asrApplyTask.value?.taskId === detail.taskId) {
+        asrApplyTask.value = {
+          ...asrApplyTask.value,
+          ...detail
+        };
+      }
+    });
+  }
+};
+
+const confirmAsrApply = () => {
+  const task = asrApplyTask.value;
+  if (!task || !canEditMeeting.value) return;
+  const transcript = (task.transcript || "").trim();
+  if (!transcript) {
+    ElMessage.warning("转写结果为空，无法回填");
+    return;
+  }
+  const html = transcriptToHtml(transcript);
+  const existingHtml = normalizeSummaryHtml(docSummary.value);
+  if (existingHtml && asrApplyMode.value === "append") {
+    docSummary.value = `${existingHtml}<p><br></p>${html}`;
+  } else {
+    docSummary.value = html;
+  }
+  const selectedDecisions = asrApplyDecisionCandidates.value.filter(
+    (_, index) => asrApplyDecisionSelected.value.includes(index)
+  );
+  if (selectedDecisions.length > 0) {
+    const existingDecisions = new Set(
+      docDecisions.value.map(item => (item || "").trim()).filter(Boolean)
+    );
+    const toAdd = selectedDecisions.filter(
+      item => !existingDecisions.has(item.trim())
+    );
+    if (toAdd.length > 0) {
+      docDecisions.value.push(...toAdd);
+    }
+  }
+  asrApplyDialogVisible.value = false;
+  asrApplyTask.value = null;
+  asrDialogVisible.value = false;
+  ElMessage.success("转写结果已回填到会议纪要");
+};
+
+const resetAsrState = () => {
+  stopAsrPolling();
+  asrListSeq++;
+  asrUploadSeq++;
+  asrAutoPreviewTaskId = null;
+  asrSubmitMode.value = "file";
+  asrUploading.value = false;
+  asrUploadPercent.value = 0;
+  asrUrlSubmitting.value = false;
+  asrAudioUrl.value = "";
+  asrTasksLoading.value = false;
+  asrDetailLoading.value = false;
+  asrPollError.value = "";
+  asrTasks.value = [];
+  asrSelectedTaskId.value = null;
+  asrDialogVisible.value = false;
+  asrApplyDialogVisible.value = false;
+  asrApplyTask.value = null;
+  asrApplyDecisionCandidates.value = [];
+  asrApplyDecisionSelected.value = [];
+};
+
 const fetchPermission = async () => {
   try {
     const res: any = await getMeetingPermission();
@@ -990,6 +1588,9 @@ const handleGlobalKeydown = (event: KeyboardEvent) => {
 
 onBeforeUnmount(() => {
   clearAutoSaveTimer();
+  stopAsrPolling();
+  asrUploadSeq++;
+  asrListSeq++;
   editorRef.value?.destroy();
   window.removeEventListener("keydown", handleGlobalKeydown);
 });
@@ -1022,10 +1623,12 @@ watch(selectedId, newId => {
   aiDecisionCandidates.value = [];
   aiDecisionSelected.value = [];
   hoveredDecisionIndex.value = null;
+  resetAsrState();
   if (newId !== null) {
     fetchDoc(newId);
     fetchSharedFiles(newId);
     fetchAttendees(newId);
+    fetchAsrTasks(newId, { silent: true });
   } else {
     docSeq++;
     isHydratingDoc = false;
@@ -1472,8 +2075,23 @@ onMounted(() => {
                     · {{ docLastUpdatedByName }}
                   </template>
                 </span>
+                <span v-if="asrIsActive" class="autosave-status is-saving">
+                  录音转写中…
+                </span>
               </div>
               <div class="header-actions">
+                <el-button
+                  size="small"
+                  type="primary"
+                  plain
+                  :disabled="!canEditMeeting"
+                  @click="openAsrDialog"
+                >
+                  <span class="btn-ico">
+                    <IconifyIconOffline :icon="MicIcon" />
+                  </span>
+                  <span>录音转文字</span>
+                </el-button>
                 <el-button size="small" @click="openDocLogsDrawer">
                   <span class="btn-ico">
                     <IconifyIconOffline :icon="HistoryIcon" />
@@ -2012,6 +2630,298 @@ onMounted(() => {
           <el-button @click="aiDecisionDialogVisible = false">取消</el-button>
           <el-button type="primary" @click="confirmAiDecisions">
             添加所选（{{ aiDecisionSelected.length }}）
+          </el-button>
+        </div>
+      </template>
+    </el-dialog>
+
+    <!-- 录音转文字：上传音频并异步轮询转写结果 -->
+    <el-dialog
+      v-model="asrDialogVisible"
+      title="录音转文字"
+      width="640px"
+      :close-on-click-modal="false"
+      append-to-body
+    >
+      <div class="asr-tip">
+        支持 mp3 / wav / flac / m4a / ogg 音频（单个文件不超过
+        100MB），可上传本地文件或粘贴公网音频链接。转写完成后会先展示预览，确认后才会回填到会议纪要。
+      </div>
+
+      <div class="asr-submit-mode">
+        <el-radio-group
+          v-model="asrSubmitMode"
+          size="small"
+          :disabled="asrSubmitting || asrIsActive || !canEditMeeting"
+        >
+          <el-radio-button value="file">上传音频文件</el-radio-button>
+          <el-radio-button value="url">音频链接</el-radio-button>
+        </el-radio-group>
+      </div>
+
+      <el-upload
+        v-if="asrSubmitMode === 'file'"
+        drag
+        class="asr-uploader"
+        :show-file-list="false"
+        :http-request="handleAsrUpload"
+        :before-upload="beforeAsrUpload"
+        :accept="ASR_SUPPORTED_ACCEPT"
+        :disabled="
+          asrUploading || asrUrlSubmitting || asrIsActive || !canEditMeeting
+        "
+      >
+        <template v-if="asrUploading">
+          <div class="asr-upload-text">
+            正在上传音频… {{ asrUploadPercent }}%
+          </div>
+          <el-progress
+            class="asr-upload-progress"
+            :percentage="asrUploadPercent"
+            :stroke-width="6"
+            :show-text="false"
+          />
+        </template>
+        <template v-else>
+          <div class="asr-upload-icon">
+            <IconifyIconOffline :icon="MicIcon" />
+          </div>
+          <div class="asr-upload-text">
+            {{
+              asrIsActive
+                ? "当前有转写任务正在进行，完成后再上传新音频"
+                : "点击或拖拽音频文件到此处上传转写"
+            }}
+          </div>
+        </template>
+      </el-upload>
+
+      <div v-else class="asr-url-panel">
+        <div class="asr-url-row">
+          <el-input
+            v-model="asrAudioUrl"
+            placeholder="https://example.com/meeting.mp3"
+            clearable
+            :disabled="asrSubmitting || asrIsActive || !canEditMeeting"
+            @keyup.enter="handleAsrUrlSubmit"
+          />
+          <el-button
+            type="primary"
+            :loading="asrUrlSubmitting"
+            :disabled="
+              asrUploading ||
+              asrIsActive ||
+              !canEditMeeting ||
+              !asrAudioUrl.trim()
+            "
+            @click="handleAsrUrlSubmit"
+          >
+            提交转写
+          </el-button>
+        </div>
+        <div class="asr-url-hint">
+          仅支持 http / https 公网可访问的音频地址，链接需以 mp3 / wav / flac /
+          m4a / ogg 结尾；内网或本机地址会被后端拦截。
+        </div>
+      </div>
+
+      <div v-if="asrTask" class="asr-task-card">
+        <div class="asr-task-head">
+          <div class="asr-task-name" :title="asrTask.fileName">
+            <IconifyIconOffline :icon="FileTextIcon" />
+            <span>{{ asrTask.fileName || "未命名音频" }}</span>
+          </div>
+          <el-tag
+            size="small"
+            :type="asrStatusTagType(asrTask.status)"
+            effect="light"
+          >
+            {{ asrTask.statusLabel || asrTask.status }}
+          </el-tag>
+        </div>
+        <div class="asr-task-meta">
+          提交时间：{{ formatAsrTime(asrTask.createdAt) }}
+          <template v-if="asrTask.finishedAt">
+            · 完成时间：{{ formatAsrTime(asrTask.finishedAt) }}
+          </template>
+        </div>
+
+        <div
+          v-if="asrTask.status === 'PENDING' || asrTask.status === 'RUNNING'"
+          class="asr-task-running"
+        >
+          <span class="asr-pulse" />
+          <span>
+            {{
+              asrTask.status === "PENDING"
+                ? "任务排队中，请稍候…"
+                : "正在转写，请稍候…"
+            }}
+          </span>
+        </div>
+
+        <div v-if="asrPollError" class="asr-task-error">
+          {{ asrPollError }}
+          <el-button
+            v-if="asrTask.status === 'PENDING' || asrTask.status === 'RUNNING'"
+            link
+            type="primary"
+            size="small"
+            @click="retryAsrPoll"
+          >
+            重试查询
+          </el-button>
+        </div>
+        <div v-else-if="asrTask.status === 'FAILED'" class="asr-task-error">
+          {{ asrTask.errorMessage || "转写失败，请重新上传音频" }}
+        </div>
+
+        <audio
+          v-if="asrTask.audioSignedUrl"
+          class="asr-audio"
+          :src="asrTask.audioSignedUrl"
+          controls
+          preload="none"
+        />
+
+        <div
+          v-if="asrTask.status === 'DONE' && asrTask.transcript"
+          class="asr-transcript-preview"
+        >
+          {{ asrTask.transcript }}
+        </div>
+
+        <div v-if="asrTask.status === 'DONE'" class="asr-task-actions">
+          <el-button
+            type="primary"
+            size="small"
+            :disabled="!canEditMeeting || asrDetailLoading"
+            @click="openAsrApplyDialog(asrTask)"
+          >
+            <span class="btn-ico">
+              <IconifyIconOffline :icon="MagicIcon" />
+            </span>
+            <span>查看并回填到纪要</span>
+          </el-button>
+        </div>
+      </div>
+      <div v-else-if="asrTasksLoading" class="asr-empty">正在加载转写记录…</div>
+      <div v-else class="asr-empty">暂无转写任务，上传一段录音开始转写</div>
+
+      <div v-if="asrTasks.length > 0" class="asr-history">
+        <div class="asr-history-title">
+          本次会议转写记录（{{ asrTasks.length }}）
+        </div>
+        <div class="asr-history-list">
+          <div
+            v-for="task in asrTasks"
+            :key="task.taskId"
+            class="asr-history-item"
+            :class="{ 'is-active': asrTask?.taskId === task.taskId }"
+            @click="handleSelectAsrTask(task)"
+          >
+            <span class="asr-history-name" :title="task.fileName">
+              {{ task.fileName || "未命名音频" }}
+            </span>
+            <el-tag
+              size="small"
+              :type="asrStatusTagType(task.status)"
+              effect="light"
+            >
+              {{ task.statusLabel || task.status }}
+            </el-tag>
+            <span class="asr-history-time">
+              {{ formatAsrTime(task.createdAt) }}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <template #footer>
+        <div class="dialog-footer">
+          <el-button @click="asrDialogVisible = false">关闭</el-button>
+        </div>
+      </template>
+    </el-dialog>
+
+    <!-- 转写结果回填确认：用户确认后才写入纪要 -->
+    <el-dialog
+      v-model="asrApplyDialogVisible"
+      title="转写结果回填确认"
+      width="720px"
+      :close-on-click-modal="false"
+      append-to-body
+    >
+      <template v-if="asrApplyTask">
+        <div class="asr-tip">
+          请确认以下转写内容，点击「确认回填」后才会写入会议纪要；回填后仍可继续编辑。
+        </div>
+
+        <div class="asr-apply-section">
+          <div class="asr-apply-label">音频文件</div>
+          <div class="asr-apply-file">
+            <span class="asr-apply-file-name">
+              {{ asrApplyTask.fileName || "未命名音频" }}
+            </span>
+            <audio
+              v-if="asrApplyTask.audioSignedUrl"
+              class="asr-audio"
+              :src="asrApplyTask.audioSignedUrl"
+              controls
+              preload="none"
+            />
+          </div>
+        </div>
+
+        <div class="asr-apply-section">
+          <div class="asr-apply-label">会议纪要正文预览</div>
+          <div class="asr-apply-transcript">
+            {{ asrApplyTask.transcript }}
+          </div>
+        </div>
+
+        <div v-if="hasExistingSummary" class="asr-apply-section">
+          <div class="asr-apply-label">当前纪要已有内容，请选择回填方式</div>
+          <el-radio-group v-model="asrApplyMode">
+            <el-radio value="append">追加到现有纪要末尾</el-radio>
+            <el-radio value="overwrite">覆盖现有纪要</el-radio>
+          </el-radio-group>
+        </div>
+
+        <div
+          v-if="asrApplyDecisionCandidates.length > 0"
+          class="asr-apply-section"
+        >
+          <div class="asr-apply-label">
+            决策与共识（勾选需要加入决策列表的内容，已自动过滤重复项）
+          </div>
+          <div class="asr-apply-decisions">
+            <el-checkbox-group
+              v-model="asrApplyDecisionSelected"
+              class="ai-decision-checks"
+            >
+              <el-checkbox
+                v-for="(item, index) in asrApplyDecisionCandidates"
+                :key="index"
+                :value="index"
+                class="ai-decision-item"
+              >
+                <span class="ai-decision-index">{{ index + 1 }}</span>
+                <span class="ai-decision-text">{{ item }}</span>
+              </el-checkbox>
+            </el-checkbox-group>
+          </div>
+        </div>
+        <div v-else class="asr-apply-hint">
+          本次未返回新的决策与共识（或已全部存在于当前决策列表）。
+        </div>
+      </template>
+
+      <template #footer>
+        <div class="dialog-footer">
+          <el-button @click="asrApplyDialogVisible = false">取消</el-button>
+          <el-button type="primary" @click="confirmAsrApply">
+            确认回填到纪要
           </el-button>
         </div>
       </template>
@@ -3315,5 +4225,283 @@ onMounted(() => {
     width: 100%;
     max-height: 420px;
   }
+}
+
+/* 录音转文字弹窗 */
+.asr-tip {
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  border: 1px solid var(--el-color-primary-light-7);
+  border-radius: 8px;
+}
+
+.asr-submit-mode {
+  margin-bottom: 12px;
+}
+
+.asr-url-panel {
+  margin-bottom: 14px;
+}
+
+.asr-url-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.asr-url-hint {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #8a919f;
+}
+
+.asr-uploader {
+  width: 100%;
+  margin-bottom: 14px;
+
+  :deep(.el-upload-dragger) {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    padding: 20px 16px;
+    background: #f7f9fc;
+    border-color: var(--pure-border-color);
+    border-radius: 10px;
+
+    &:hover {
+      border-color: var(--el-color-primary-light-5);
+    }
+  }
+}
+
+.asr-upload-icon {
+  font-size: 26px;
+  color: var(--el-color-primary);
+}
+
+.asr-upload-text {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #6b7280;
+  text-align: center;
+}
+
+.asr-upload-progress {
+  width: 100%;
+}
+
+.asr-task-card {
+  padding: 12px;
+  margin-bottom: 14px;
+  background: #f7f9fc;
+  border: 1px solid var(--pure-border-color);
+  border-radius: 10px;
+}
+
+.asr-task-head {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.asr-task-name {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #1f2329;
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.asr-task-meta {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #8a919f;
+}
+
+.asr-task-running {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--el-color-primary);
+}
+
+.asr-pulse {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  background: currentcolor;
+  border-radius: 999px;
+  animation: meeting-pulse 1.6s ease-in-out infinite;
+}
+
+.asr-task-error {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--el-color-danger);
+  word-break: break-word;
+}
+
+.asr-audio {
+  width: 100%;
+  height: 36px;
+  margin-top: 8px;
+}
+
+.asr-transcript-preview {
+  max-height: 160px;
+  padding: 10px 12px;
+  margin-top: 10px;
+  overflow-y: auto;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #4b5563;
+  word-break: break-word;
+  white-space: pre-wrap;
+  background: #fff;
+  border: 1px solid var(--pure-border-color);
+  border-radius: 8px;
+}
+
+.asr-task-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+.asr-empty {
+  padding: 16px 0;
+  font-size: 13px;
+  color: #8a919f;
+  text-align: center;
+}
+
+.asr-history {
+  margin-top: 4px;
+}
+
+.asr-history-title {
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #1f2329;
+}
+
+.asr-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.asr-history-item {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 10px;
+  cursor: pointer;
+  background: #fff;
+  border: 1px solid var(--pure-border-color);
+  border-radius: 8px;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+
+  &:hover {
+    border-color: var(--el-color-primary-light-5);
+  }
+
+  &.is-active {
+    background: var(--el-color-primary-light-9);
+    border-color: var(--el-color-primary-light-5);
+  }
+}
+
+.asr-history-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  color: #1f2329;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.asr-history-time {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: #8a919f;
+}
+
+/* 转写结果回填确认弹窗 */
+.asr-apply-section {
+  margin-bottom: 12px;
+}
+
+.asr-apply-label {
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #1f2329;
+}
+
+.asr-apply-file {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 12px;
+  font-size: 13px;
+  color: #1f2329;
+  background: #f7f9fc;
+  border: 1px solid var(--pure-border-color);
+  border-radius: 8px;
+}
+
+.asr-apply-file-name {
+  word-break: break-all;
+}
+
+.asr-apply-transcript {
+  max-height: 240px;
+  padding: 12px;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #1f2329;
+  word-break: break-word;
+  white-space: pre-wrap;
+  background: #f7f9fc;
+  border: 1px solid var(--pure-border-color);
+  border-radius: 8px;
+}
+
+.asr-apply-decisions {
+  max-height: 180px;
+  padding: 2px;
+  overflow-y: auto;
+}
+
+.asr-apply-hint {
+  font-size: 12px;
+  color: #8a919f;
 }
 </style>
